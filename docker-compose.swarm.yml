@@ -48,6 +48,7 @@ services:
       labels:
         - traefik.enable=true
         - traefik.swarm.network=${PROXY_NETWORK}
+        - traefik.swarm.lbswarm=true
         - traefik.http.services.${APP_NAME}-${ENVIRONMENT}.loadbalancer.server.port=${PORT}
 
 volumes:

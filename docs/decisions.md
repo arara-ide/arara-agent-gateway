@@ -75,3 +75,5 @@ Registro das escolhas de arquitetura, com motivo e alternativas descartadas. Com
 ## Prévia efêmera de projetos
 
 O gateway recebe snapshots em rotas dedicadas e reutiliza a imagem configurada do runtime. Cria um container descartável fora do volume e da rede das instâncias, extrai somente arquivos regulares em tmpfs e conecta ao HTTP do projeto com `docker exec`, usando o loopback do container. O envelope JSON preserva o status, tipo e bytes sob limite e evita encaminhar cabeçalhos do projeto. O escopo e a autorização do titular são responsabilidade do consumidor, que usa a API de servidor a servidor. A reconciliação exige posse de um lock exclusivo e filtra pelo namespace persistido no SQLite para remover somente os containers daquela instalação.
+
+- Ferramentas por execução: o gateway não conhece ferramentas do consumidor; só repassa um servidor MCP HTTP (`tools`) ao CLI da execução. O token entra por variável de ambiente para não aparecer em `ps` nem no histórico. Antigravity fica sem o campo até o CLI aceitar MCP por flag.

@@ -41,6 +41,7 @@ type RunInput struct {
 	Effort    string
 	UseAPIKey bool
 	Prompt    string
+	Tools     *ToolServer
 }
 
 type Command struct {

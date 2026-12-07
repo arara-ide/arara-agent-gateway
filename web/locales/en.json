@@ -111,6 +111,7 @@
   "error.invalid_session_id": "Invalid session.",
   "error.invalid_model": "Invalid model name.",
   "error.invalid_effort": "Invalid effort level.",
+  "error.invalid_tools": "Invalid tool server.",
   "error.agent_busy": "This agent is already running in the instance.",
   "error.instance_busy": "Agent limit for this instance reached.",
   "error.agent_not_authenticated": "Connect this agent before running it.",
