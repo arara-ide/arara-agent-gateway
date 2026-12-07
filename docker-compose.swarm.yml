@@ -1,0 +1,60 @@
+services:
+  gateway:
+    image: 127.0.0.1:5000/${APP_NAME}-${ENVIRONMENT}:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    hostname: ${APP_NAME}-${ENVIRONMENT}
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      PORT: "${PORT}"
+      DOCKER_SOCKET: /var/run/docker.sock
+    volumes:
+      - gateway-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    user: "65532:${DOCKER_GID}"
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      proxy:
+        aliases:
+          - ${APP_NAME}-${ENVIRONMENT}
+    stop_grace_period: 60s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      update_config:
+        parallelism: 1
+        order: stop-first
+        delay: 5s
+        failure_action: rollback
+        monitor: 30s
+        max_failure_ratio: 0
+      rollback_config:
+        parallelism: 1
+        order: stop-first
+        failure_action: pause
+        monitor: 30s
+        max_failure_ratio: 0
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - traefik.enable=true
+        - traefik.swarm.network=${PROXY_NETWORK}
+        - traefik.http.services.${APP_NAME}-${ENVIRONMENT}.loadbalancer.server.port=${PORT}
+
+volumes:
+  gateway-data:
+    name: ${APP_NAME}-${ENVIRONMENT}_gateway-data
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK}
