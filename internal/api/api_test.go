@@ -17,6 +17,7 @@ import (
 	"github.com/arara-ide/arara-agent-gateway/internal/connect"
 	"github.com/arara-ide/arara-agent-gateway/internal/docker/fakedocker"
 	"github.com/arara-ide/arara-agent-gateway/internal/github"
+	"github.com/arara-ide/arara-agent-gateway/internal/preview"
 	"github.com/arara-ide/arara-agent-gateway/internal/run"
 	"github.com/arara-ide/arara-agent-gateway/internal/testutil"
 )
@@ -71,7 +72,7 @@ func newHarness(t *testing.T) *harness {
 	ws := github.NewWorkspace(gh, env.Engine)
 	runs := run.NewManager(env.Store, env.Instances, env.Engine, conn, ws, run.Settings{MaxPerInstance: 3, Timeout: time.Minute}, env.Clock.Now, log)
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>dashboard")}}
-	s := api.New(api.Deps{Store: env.Store, Engine: env.Engine, Instances: env.Instances, Runs: runs, Connections: conn, GitHub: gh, Workspace: ws, APIKey: adminKey, IdleTimeout: 5 * time.Minute, Web: web, OpenAPI: []byte("openapi: 3.1.0"), Log: log, Version: "test"})
+	s := api.New(api.Deps{Store: env.Store, Engine: env.Engine, Instances: env.Instances, Runs: runs, Connections: conn, GitHub: gh, Workspace: ws, Previews: preview.New(env.Engine, "test", "", "test", 4), APIKey: adminKey, IdleTimeout: 5 * time.Minute, Web: web, OpenAPI: []byte("openapi: 3.1.0"), Log: log, Version: "test"})
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	return &harness{srv: srv, env: env}

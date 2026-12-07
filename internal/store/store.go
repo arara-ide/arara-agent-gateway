@@ -104,6 +104,12 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	return OpenPath(ctx, filepath.Join(dataDir, "gateway.db"))
 }
 
+func (s *Store) PreviewNamespace(ctx context.Context) (string, error) {
+	var namespace string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM gateway_metadata WHERE key = 'preview_namespace'").Scan(&namespace)
+	return namespace, err
+}
+
 func OpenPath(ctx context.Context, path string) (*Store, error) {
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)

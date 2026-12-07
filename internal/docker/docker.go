@@ -12,19 +12,20 @@ type Mount struct {
 }
 
 type ContainerSpec struct {
-	Name     string
-	Image    string
-	User     string
-	Env      []string
-	Labels   map[string]string
-	Cmd      []string
-	Mounts   []Mount
-	Memory   int64
-	NanoCPUs int64
-	Pids     int64
-	Network  string
-	Runtime  string
-	Tmpfs    map[string]string
+	Name       string
+	Image      string
+	User       string
+	Env        []string
+	Labels     map[string]string
+	Cmd        []string
+	Mounts     []Mount
+	Memory     int64
+	NanoCPUs   int64
+	Pids       int64
+	Network    string
+	Runtime    string
+	Tmpfs      map[string]string
+	AutoRemove bool
 }
 
 type ContainerInfo struct {

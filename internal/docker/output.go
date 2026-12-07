@@ -11,7 +11,9 @@ type Result struct {
 	ExitCode int
 }
 
-func Output(ctx context.Context, e Engine, spec ExecSpec, stdin []byte, limit int64) (Result, error) {
+func Output(ctx context.Context, e interface {
+	Exec(context.Context, ExecSpec) (Process, error)
+}, spec ExecSpec, stdin []byte, limit int64) (Result, error) {
 	spec.Stdin = stdin != nil
 	p, err := e.Exec(ctx, spec)
 	if err != nil {

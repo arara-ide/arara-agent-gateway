@@ -37,6 +37,7 @@ var (
 	ErrInvalidRepo   = errors.New("invalid repository name")
 	ErrRepoForbidden = errors.New("repository not accessible with this github connection")
 	ErrUpstream      = errors.New("github request failed")
+	ErrRepoExists    = errors.New("repository name already exists on this account")
 )
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
@@ -233,12 +234,19 @@ func (s *Service) exchange(ctx context.Context, form url.Values) (Token, error) 
 }
 
 func (s *Service) api(ctx context.Context, token, method, path string, out any) (int, http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, method, s.cfg.APIURL+path, nil)
+	return s.apiBody(ctx, token, method, path, nil, out, nil)
+}
+
+func (s *Service) apiBody(ctx context.Context, token, method, path string, body io.Reader, out, failure any) (int, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, s.cfg.APIURL+path, body)
 	if err != nil {
 		return 0, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := s.http.Do(req)
 	if err != nil {
@@ -249,6 +257,9 @@ func (s *Service) api(ctx context.Context, token, method, path string, out any) 
 		return resp.StatusCode, resp.Header, ErrExpired
 	}
 	if resp.StatusCode >= 300 {
+		if failure != nil && json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(failure) == nil {
+			return resp.StatusCode, resp.Header, nil
+		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
 		return resp.StatusCode, resp.Header, nil
 	}
@@ -356,6 +367,56 @@ type Repo struct {
 	DefaultBranch string    `json:"default_branch"`
 	CanPush       bool      `json:"can_push"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type createRepoFailure struct {
+	Errors []struct {
+		Field string `json:"field"`
+	} `json:"errors"`
+}
+
+func (f createRepoFailure) nameTaken() bool {
+	for _, item := range f.Errors {
+		if item.Field == "name" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) CreateRepo(ctx context.Context, instanceID, name string) (Repo, error) {
+	if _, _, err := ParseFullName("owner/" + name); err != nil {
+		return Repo{}, err
+	}
+	tok, err := s.Token(ctx, instanceID)
+	if err != nil {
+		return Repo{}, err
+	}
+	body, err := json.Marshal(map[string]any{"name": name, "private": true, "auto_init": true})
+	if err != nil {
+		return Repo{}, err
+	}
+	var repo Repo
+	var failure createRepoFailure
+	status, _, err := s.apiBody(ctx, tok.AccessToken, http.MethodPost, "/user/repos", strings.NewReader(string(body)), &repo, &failure)
+	if errors.Is(err, ErrExpired) {
+		s.expireByInstance(ctx, instanceID)
+	}
+	if err != nil {
+		return Repo{}, err
+	}
+	switch {
+	case status == http.StatusUnprocessableEntity && failure.nameTaken():
+		return Repo{}, ErrRepoExists
+	case status == http.StatusForbidden || status == http.StatusNotFound:
+		return Repo{}, ErrRepoForbidden
+	case status != http.StatusCreated:
+		return Repo{}, ErrUpstream
+	}
+	if _, _, err := ParseFullName(repo.FullName); err != nil {
+		return Repo{}, ErrUpstream
+	}
+	return repo, nil
 }
 
 func (s *Service) Repos(ctx context.Context, instanceID string, page int) ([]Repo, bool, error) {

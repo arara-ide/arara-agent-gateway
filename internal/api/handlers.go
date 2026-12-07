@@ -609,3 +609,22 @@ func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, map[string]any{"repos": repos, "page": page, "has_more": more})
 	return nil
 }
+
+func (s *Server) githubCreateRepo(w http.ResponseWriter, r *http.Request) error {
+	in, err := s.instanceParam(r)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &body); err != nil {
+		return err
+	}
+	repo, err := s.GitHub.CreateRepo(r.Context(), in.ID, body.Name)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"repo": repo})
+	return nil
+}

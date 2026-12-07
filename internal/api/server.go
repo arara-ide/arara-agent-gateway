@@ -16,6 +16,7 @@ import (
 	"github.com/arara-ide/arara-agent-gateway/internal/docker"
 	"github.com/arara-ide/arara-agent-gateway/internal/github"
 	"github.com/arara-ide/arara-agent-gateway/internal/instance"
+	"github.com/arara-ide/arara-agent-gateway/internal/preview"
 	"github.com/arara-ide/arara-agent-gateway/internal/run"
 	"github.com/arara-ide/arara-agent-gateway/internal/store"
 )
@@ -30,6 +31,7 @@ type Deps struct {
 	Connections *connect.Service
 	GitHub      *github.Service
 	Workspace   *github.Workspace
+	Previews    *preview.Manager
 	APIKey      string
 	IdleTimeout time.Duration
 	AutoStart   bool
@@ -82,10 +84,14 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter 
 type handler func(w http.ResponseWriter, r *http.Request) error
 
 func (s *Server) handle(pattern string, h handler) {
-	s.mux.Handle(pattern, s.auth(h))
+	s.handleWithBodyLimit(pattern, h, maxBodyBytes)
 }
 
-func (s *Server) auth(h handler) http.Handler {
+func (s *Server) handleWithBodyLimit(pattern string, h handler, limit int64) {
+	s.mux.Handle(pattern, s.auth(h, limit))
+}
+
+func (s *Server) auth(h handler, limit int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		key := r.Header.Get("apikey")
@@ -93,7 +99,7 @@ func (s *Server) auth(h handler) http.Handler {
 			writeError(w, errUnauthorized)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if err := h(w, r); err != nil {
 			ae := toAPIError(err)
 			if ae.status >= 500 {
@@ -180,11 +186,16 @@ func (s *Server) routes() {
 	s.handle("POST /api/instances/{id}/github/callback", s.githubCallback)
 	s.handle("GET /api/instances/{id}/github", s.githubStatus)
 	s.handle("GET /api/instances/{id}/github/repos", s.githubRepos)
+	s.handle("POST /api/instances/{id}/github/repos", s.githubCreateRepo)
 
 	s.handle("GET /api/instances/{id}/repos", s.listLocalRepos)
 	s.handle("GET /api/instances/{id}/repos/changes", s.repoChanges)
 	s.handle("POST /api/instances/{id}/repos", s.syncRepo)
 	s.handle("POST /api/instances/{id}/repos/{owner}/{name}/push", s.pushRepo)
+	s.handle("GET /api/instances/{id}/repos/{owner}/{name}/export", s.exportRepo)
+	s.handleWithBodyLimit("POST /api/previews/{scope}/{key}", s.startPreview, preview.MaxBodyBytes)
+	s.handle("GET /api/previews/{scope}/{key}/content", s.readPreview)
+	s.handle("DELETE /api/previews/{scope}/{key}", s.stopPreview)
 
 	s.mux.Handle("/", s.fallback())
 }

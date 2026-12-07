@@ -1,0 +1,61 @@
+package api_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/arara-ide/arara-agent-gateway/internal/docker/fakedocker"
+	"github.com/arara-ide/arara-agent-gateway/internal/github"
+)
+
+func TestExportRepo(t *testing.T) {
+	h := newHarness(t)
+	in := h.env.Running(t, "export")
+	endpoint := "/api/instances/" + in.ID + "/repos/octo/app/export"
+	if got := h.do(t, http.MethodGet, endpoint, "", nil); got.status != 401 {
+		t.Fatalf("unauthorized: %d", got.status)
+	}
+	if got := h.do(t, http.MethodGet, endpoint+"?dir=..%2Fsecret", adminKey, nil); got.status != 400 {
+		t.Fatalf("traversal: %d", got.status)
+	}
+	for _, tc := range []struct{ exit, status int }{{2, 404}, {3, 413}, {0, 200}} {
+		h.env.Engine.SetHandler(func(e *fakedocker.Exec) int {
+			if tc.exit == 0 {
+				fmt.Fprint(e.Stdout, `{"files":[]}`)
+			}
+			return tc.exit
+		})
+		got := h.do(t, http.MethodGet, endpoint+"?dir=src", adminKey, nil)
+		if got.status != tc.status || got.header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("exit %d: %d %s", tc.exit, got.status, got.raw)
+		}
+	}
+	if got := h.do(t, http.MethodGet, endpoint+"?agent=unknown", adminKey, nil); got.status != 404 {
+		t.Fatalf("unknown agent: %d", got.status)
+	}
+	h.env.Engine.SetHandler(func(e *fakedocker.Exec) int {
+		fmt.Fprint(e.Stdout, `{"files":[]}`)
+		return 0
+	})
+	if got := h.do(t, http.MethodGet, endpoint+"?agent=codex&dir=site", adminKey, nil); got.status != 200 {
+		t.Fatalf("agent export: %d %s", got.status, got.raw)
+	}
+	log := h.env.Engine.ExecLog()
+	if cmd := log[len(log)-1].Cmd; len(cmd) < 5 || cmd[3] != github.WorktreeDir("octo", "app", "codex") || cmd[4] != "site" {
+		t.Fatalf("agent root: %q", cmd)
+	}
+	h.env.Engine.SetHandler(func(e *fakedocker.Exec) int { return 2 })
+	if got := h.do(t, http.MethodGet, endpoint+"?agent=claude", adminKey, nil); got.status != 404 || !strings.Contains(got.raw, `"code":"export_not_found"`) {
+		t.Fatalf("missing worktree: %d %s", got.status, got.raw)
+	}
+	h.env.Engine.SetHandler(func(e *fakedocker.Exec) int { return 5 })
+	if got := h.do(t, http.MethodGet, endpoint, adminKey, nil); got.status != 409 {
+		t.Fatalf("changed: %d", got.status)
+	}
+	stopped := h.instance(t, "stopped-export")
+	if got := h.do(t, http.MethodGet, "/api/instances/"+stopped+"/repos/octo/app/export", adminKey, nil); got.status != 409 {
+		t.Fatalf("stopped instance: %d", got.status)
+	}
+}
