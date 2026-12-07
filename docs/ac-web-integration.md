@@ -157,7 +157,6 @@ POST /api/instances/{id}/agents/{agent}/run
 
 - `202` devolve `run` (`status: running`) e `stream_url`.
 - Sem `repo`, a execução usa `selected_repo`. Sem nenhum dos dois, ela roda numa pasta de rascunho do agente.
-- `tools` (opcional): `{ "name", "url", "token" }` de um servidor MCP HTTP só desta execução. Claude Code recebe `--mcp-config` e Codex recebe `mcp_servers.<name>`; o token vai na variável `GATEWAY_MCP_TOKEN` do processo, nunca em argumento, banco ou log. O Antigravity ainda ignora o campo. Valor inválido: `400 invalid_tools`.
 - Para continuar uma conversa, envie o `session_id` de uma execução anterior do mesmo agente. Sessões com mais de `SESSION_RETENTION_DAYS` dias podem ter sido apagadas. Nesse caso, a execução falha e o cliente deve começar outra sem `session_id`.
 - Limites: uma execução ativa por agente (`409 agent_busy`), `MAX_AGENTS_PER_INSTANCE` por instância (`429 instance_busy`) e prompt até 100 KB.
 - Instância desligada: `409 instance_not_running` (ou liga sozinha se `AUTO_START=true`).

@@ -23,9 +23,6 @@ func (Claude) Run(in RunInput) Command {
 	if in.SessionID != "" {
 		args = append(args, "--resume", in.SessionID)
 	}
-	if in.Tools != nil {
-		args = append(args, "--mcp-config", claudeToolConfig(*in.Tools))
-	}
 	return Command{Args: args, Stdin: []byte(in.Prompt)}
 }
 

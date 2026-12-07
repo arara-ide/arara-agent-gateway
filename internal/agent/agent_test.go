@@ -85,10 +85,6 @@ func TestCodexTools(t *testing.T) {
 	if a[0].Tool != "command" || a[0].Detail != "go test ./..." || b[0].Detail != "a.go, b.go" {
 		t.Fatalf("got %+v %+v", a, b)
 	}
-	c := p.Line([]byte(`{"type":"item.started","item":{"type":"mcp_tool_call","server":"arara","tool":"request_connection","arguments":{"service":"vercel"}}}`))
-	if c[0].Tool != "arara.request_connection" || c[0].Detail != `{"service":"vercel"}` {
-		t.Fatalf("mcp %+v", c)
-	}
 }
 
 func TestAntigravityTextTurn(t *testing.T) {

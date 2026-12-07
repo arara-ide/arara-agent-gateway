@@ -296,11 +296,6 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 		Model     string `json:"model"`
 		Effort    string `json:"effort"`
 		Repo      string `json:"repo"`
-		Tools     *struct {
-			Name  string `json:"name"`
-			URL   string `json:"url"`
-			Token string `json:"token"`
-		} `json:"tools"`
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -308,11 +303,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 	if _, ok := agent.Get(r.PathValue("agent")); !ok {
 		return run.ErrUnknownAgent
 	}
-	var tools *agent.ToolServer
-	if body.Tools != nil {
-		tools = &agent.ToolServer{Name: body.Tools.Name, URL: body.Tools.URL, Token: body.Tools.Token}
-	}
-	if err := run.Validate(run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Tools: tools}); err != nil {
+	if err := run.Validate(run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort}); err != nil {
 		return err
 	}
 	if body.Repo != "" {
@@ -326,7 +317,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools})
+	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo})
 	if err != nil {
 		return err
 	}
