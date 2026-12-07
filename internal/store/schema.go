@@ -46,4 +46,6 @@ var migrations = []string{
 		verifier TEXT NOT NULL,
 		expires_at TEXT NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS gateway_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+	`INSERT OR IGNORE INTO gateway_metadata(key, value) VALUES ('preview_namespace', lower(hex(randomblob(16))))`,
 }

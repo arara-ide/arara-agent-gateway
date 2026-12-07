@@ -1,0 +1,198 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/arara-ide/arara-agent-gateway/internal/docker"
+	"github.com/arara-ide/arara-agent-gateway/internal/instance"
+	"github.com/arara-ide/arara-agent-gateway/internal/store"
+)
+
+var (
+	ErrInvalidExportDir = errors.New("invalid export directory")
+	ErrExportNotFound   = errors.New("repository or directory not found")
+	ErrExportTooLarge   = errors.New("export exceeds limits")
+	ErrExportChanged    = errors.New("files changed during export")
+)
+
+const (
+	MaxExportFiles      = 200
+	MaxExportFileBytes  = 10 << 20
+	MaxExportTotalBytes = 50 << 20
+	exportTimeout       = 30 * time.Second
+	exportOutputLimit   = 71 << 20
+)
+
+type exportLimits struct {
+	files, fileBytes, totalBytes int64
+}
+
+var defaultExportLimits = exportLimits{files: MaxExportFiles, fileBytes: MaxExportFileBytes, totalBytes: MaxExportTotalBytes}
+
+var exportEnv = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL="}
+
+type ExportFile struct {
+	Path          string `json:"path"`
+	ContentBase64 string `json:"contentBase64"`
+}
+
+type ExportResult struct {
+	Files []ExportFile `json:"files"`
+}
+
+func ValidExportDir(dir string) bool {
+	if path.IsAbs(dir) || strings.Contains(dir, `\`) || strings.ContainsFunc(dir, unicode.IsControl) {
+		return false
+	}
+	for part := range strings.SplitSeq(dir, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func ExportRoot(owner, name, agentName string) string {
+	if agentName == "" {
+		return RepoDir(owner, name)
+	}
+	return WorktreeDir(owner, name, agentName)
+}
+
+func exportCommand(root, dir string, limits exportLimits) []string {
+	return []string{"node", "-e", exportScript, root, dir,
+		strconv.FormatInt(limits.files, 10), strconv.FormatInt(limits.fileBytes, 10), strconv.FormatInt(limits.totalBytes, 10)}
+}
+
+func exportError(code int) error {
+	switch code {
+	case 0:
+		return nil
+	case 2:
+		return ErrExportNotFound
+	case 3:
+		return ErrExportTooLarge
+	case 5:
+		return ErrExportChanged
+	default:
+		return ErrGitFailed
+	}
+}
+
+func (w *Workspace) Export(ctx context.Context, in store.Instance, fullName, agentName, dir string) (ExportResult, error) {
+	owner, name, err := ParseFullName(fullName)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	if !ValidExportDir(dir) {
+		return ExportResult{}, ErrInvalidExportDir
+	}
+	ctx, cancel := context.WithTimeout(ctx, exportTimeout)
+	defer cancel()
+	res, err := docker.Output(ctx, w.engine, docker.ExecSpec{Container: instance.ContainerName(in.ID), Cmd: exportCommand(ExportRoot(owner, name, agentName), dir, defaultExportLimits), Env: exportEnv}, nil, exportOutputLimit)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	if err := exportError(res.ExitCode); err != nil {
+		return ExportResult{}, err
+	}
+	var result ExportResult
+	if err := json.Unmarshal([]byte(res.Stdout), &result); err != nil || result.Files == nil {
+		return ExportResult{}, ErrGitFailed
+	}
+	return result, nil
+}
+
+const exportScript = `
+const fs = require('fs');
+const {spawnSync} = require('child_process');
+const [root, requested, maxFiles, maxFile, maxTotal] = process.argv.slice(1).map((value, index) => index < 2 ? value : Number(value));
+const {O_RDONLY, O_NOFOLLOW, O_DIRECTORY, O_NONBLOCK} = fs.constants;
+const secretNames = new Set(['.git', '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.htpasswd', '.git-credentials', 'credentials', 'credentials.json']);
+const secretPrefixes = ['.env', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'];
+const secretSuffixes = ['.pem', '.key', '.p12', '.pfx'];
+const sensitive = name => { const n = name.toLowerCase(); return secretNames.has(n) || secretPrefixes.some(p => n.startsWith(p)) || secretSuffixes.some(s => n.endsWith(s)); };
+const fdPath = fd => '/proc/self/fd/' + fd;
+const openDir = (fd, name) => fs.openSync(fdPath(fd) + '/' + name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY);
+const segments = value => value.split('/').filter(part => part && part !== '.');
+let rootfd, dirfd;
+try {
+ rootfd = fs.openSync(root, O_RDONLY | O_NOFOLLOW | O_DIRECTORY);
+ if (fs.readlinkSync(fdPath(rootfd)) !== root) process.exit(2);
+ const marker = fs.lstatSync(fdPath(rootfd) + '/.git');
+ if (!marker.isDirectory() && !marker.isFile()) process.exit(2);
+ dirfd = rootfd;
+ for (const part of segments(requested)) {
+  if (sensitive(part)) process.exit(2);
+  const next = openDir(dirfd, part);
+  if (dirfd !== rootfd) fs.closeSync(dirfd);
+  dirfd = next;
+ }
+} catch { process.exit(2); }
+const git = (args, options) => spawnSync('git', ['-C', root, '-c', 'core.fsmonitor=false', ...args], {maxBuffer: 16 * 1024 * 1024, ...options});
+const listPaths = ['ls-files', '-z', '--cached', '--others'];
+const listed = git([...listPaths, '--exclude-standard']);
+if (listed.error || listed.status !== 0) process.exit(4);
+const ignore = git(['check-ignore', '--no-index', '-z', '--stdin'], {input: listed.stdout});
+if (ignore.error || (ignore.status !== 0 && ignore.status !== 1)) process.exit(4);
+const ignored = new Set(ignore.stdout.toString().split('\0'));
+let araraIgnoreFd;
+try {
+ araraIgnoreFd = fs.openSync(fdPath(rootfd) + '/.araraignore', O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+} catch (error) {
+ if (error.code !== 'ENOENT') process.exit(4);
+}
+if (araraIgnoreFd !== undefined) {
+ const stat = fs.fstatSync(araraIgnoreFd);
+ if (!stat.isFile() || stat.nlink !== 1) process.exit(4);
+ const araraIgnore = git([...listPaths, '--ignored', '--exclude-from=' + fdPath(3)], {stdio: ['ignore', 'pipe', 'pipe', araraIgnoreFd]});
+ fs.closeSync(araraIgnoreFd);
+ if (araraIgnore.error || araraIgnore.status !== 0 || araraIgnore.stderr.length) process.exit(4);
+ for (const entry of araraIgnore.stdout.toString().split('\0')) ignored.add(entry);
+}
+const prefix = segments(requested).join('/');
+const read = relative => {
+ const names = relative.split('/'), opened = [];
+ try {
+  let fd = dirfd;
+  for (const name of names.slice(0, -1)) { fd = openDir(fd, name); opened.push(fd); }
+  fd = fs.openSync(fdPath(fd) + '/' + names.at(-1), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  opened.push(fd);
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile() || stat.nlink !== 1) return null;
+  if (stat.size > maxFile) process.exit(3);
+  const buffer = Buffer.alloc(stat.size + 1);
+  let size = 0, count;
+  while (size < buffer.length && (count = fs.readSync(fd, buffer, size, buffer.length - size, null)) > 0) size += count;
+  if (size !== stat.size) process.exit(5);
+  return buffer.subarray(0, size);
+ } catch (error) {
+  if (['ENOENT', 'ELOOP', 'ENOTDIR'].includes(error.code)) return null;
+  process.exit(4);
+ } finally {
+  for (const fd of opened.reverse()) fs.closeSync(fd);
+ }
+};
+const files = [], seen = new Set();
+let total = 0;
+for (const entry of listed.stdout.toString().split('\0')) {
+ if (!entry || seen.has(entry) || ignored.has(entry)) continue;
+ seen.add(entry);
+ if (entry.split('/').some(part => !part || part === '.' || part === '..' || sensitive(part))) continue;
+ if (prefix && !entry.startsWith(prefix + '/')) continue;
+ const relative = prefix ? entry.slice(prefix.length + 1) : entry;
+ const data = read(relative);
+ if (!data) continue;
+ if (files.length >= maxFiles || total + data.length > maxTotal) process.exit(3);
+ total += data.length;
+ files.push({path: relative, contentBase64: data.toString('base64')});
+}
+process.stdout.write(JSON.stringify({files}));
+`

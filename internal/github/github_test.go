@@ -83,6 +83,37 @@ func (f *fakeGitHub) server(t *testing.T) *httptest.Server {
 		w.Header().Set("Link", `<x>; rel="next"`)
 		json.NewEncoder(w).Encode([]map[string]any{{"full_name": "octo/app", "private": true, "default_branch": "main", "permissions": map[string]bool{"push": true}}})
 	})
+	mux.HandleFunc("POST /user/repos", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			Name     string `json:"name"`
+			Private  bool   `json:"private"`
+			AutoInit bool   `json:"auto_init"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || !body.Private || !body.AutoInit {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch body.Name {
+		case "taken":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			json.NewEncoder(w).Encode(map[string]any{"message": "Repository creation failed.", "errors": []map[string]string{{"resource": "Repository", "code": "custom", "field": "name", "message": "name already exists on this account"}}})
+			return
+		case "invalid":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			json.NewEncoder(w).Encode(map[string]any{"message": "Validation Failed", "errors": []map[string]string{{"resource": "Repository", "code": "invalid", "field": "visibility"}}})
+			return
+		case "forbidden":
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]string{"message": "Resource not accessible by integration"})
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{"full_name": "octo/" + body.Name, "private": true, "default_branch": "main"})
+	})
 	mux.HandleFunc("GET /repos/{owner}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(r) {
 			w.WriteHeader(401)
@@ -204,6 +235,35 @@ func TestReposAndCrossInstanceIsolation(t *testing.T) {
 	}
 	if _, _, err := gh.Repo(context.Background(), a, "other/app"); !errors.Is(err, github.ErrRepoForbidden) {
 		t.Fatalf("expected forbidden, got %v", err)
+	}
+}
+
+func TestCreateRepoRequiresConnectedInstanceAndValidName(t *testing.T) {
+	gh, f, env := setup(t)
+	a := makeInst(t, env, "a")
+	b := makeInst(t, env, "b")
+	state := authorize(t, gh, f, a, "abc")
+	if _, err := gh.Complete(context.Background(), a, "abc", state); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := gh.CreateRepo(context.Background(), a, "site")
+	if err != nil || repo.FullName != "octo/site" || !repo.Private {
+		t.Fatalf("repo %+v: %v", repo, err)
+	}
+	if _, err := gh.CreateRepo(context.Background(), b, "site"); !errors.Is(err, github.ErrNotConnected) {
+		t.Fatalf("unconnected instance: %v", err)
+	}
+	if _, err := gh.CreateRepo(context.Background(), a, "../site"); !errors.Is(err, github.ErrInvalidRepo) {
+		t.Fatalf("invalid name: %v", err)
+	}
+	if _, err := gh.CreateRepo(context.Background(), a, "taken"); !errors.Is(err, github.ErrRepoExists) {
+		t.Fatalf("existing name: %v", err)
+	}
+	if _, err := gh.CreateRepo(context.Background(), a, "invalid"); !errors.Is(err, github.ErrUpstream) {
+		t.Fatalf("other validation failure: %v", err)
+	}
+	if _, err := gh.CreateRepo(context.Background(), a, "forbidden"); !errors.Is(err, github.ErrRepoForbidden) {
+		t.Fatalf("missing permission: %v", err)
 	}
 }
 

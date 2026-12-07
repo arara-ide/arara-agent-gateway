@@ -43,6 +43,9 @@ stop_gateway() {
 
 cleanup() {
   local code=$?
+  if [ -n "${PREVIEW_PATH:-}" ] && [ -n "$GW_PID" ]; then
+    curl -sS --max-time 5 -o /dev/null -X DELETE -H "apikey: $ADMIN" "$BASE$PREVIEW_PATH" || true
+  fi
   stop_gateway
   for c in $(docker ps -aq --filter "network=$NETWORK"); do docker rm -f "$c" >/dev/null 2>&1 || true; done
   for id in ${CREATED:-}; do
@@ -83,6 +86,24 @@ log "authentication"
 req GET /instances ""; expect 401 "missing apikey is rejected"
 req GET /instances "wrong"; expect 401 "invalid apikey is rejected"
 req GET /instances "$ADMIN"; expect 200 "apikey is accepted"
+
+log "private preview"
+PREVIEW_SCOPE="e2e-$RANDOM"
+PREVIEW_PATH="/previews/$PREVIEW_SCOPE/fixture"
+PREVIEW_BODY="$(jq -n --arg content "$(printf '<h1>preview fixture</h1>' | openssl base64 -A)" '{files:[{path:"index.html",contentBase64:$content}]}')"
+req POST "$PREVIEW_PATH" "$ADMIN" "$PREVIEW_BODY"; expect 202 "start preview from files"
+req GET "$PREVIEW_PATH/content" ""; expect 401 "preview traffic requires API key"
+req GET "/previews/$PREVIEW_SCOPE/missing/content" "$ADMIN"; expect 404 "preview key is isolated"
+for _ in $(seq 1 15); do
+  req GET "$PREVIEW_PATH/content" "$ADMIN"
+  [ "$STATUS" = 200 ] && break
+  sleep 0.2
+done
+expect 200 "read preview through gateway"
+[ "$(jq -r .contentBase64 <<<"$BODY" | openssl base64 -d -A)" = '<h1>preview fixture</h1>' ] || fail "preview body"
+req DELETE "$PREVIEW_PATH" "$ADMIN"; expect 204 "stop preview"
+req GET "$PREVIEW_PATH/content" "$ADMIN"; expect 404 "stopped preview is inaccessible"
+PREVIEW_PATH=""
 
 log "instance lifecycle"
 req POST /instances "$ADMIN" '{"name":"e2e-a"}'; expect 201 "create first instance"
@@ -142,8 +163,18 @@ jq -e '(.diff | contains("+staged") and contains("+working")) and .untracked == 
 docker exec "aag-$A" test ! -e /tmp/aag-e2e-filter-ran || fail "Git clean filter ran during a read"
 req GET "/instances/$A/repos/changes?full_name=fixture%2Fapp&agent=claude" "$ADMIN"; expect 200 "another agent cannot see the Codex worktree"
 jq -e '.has_changes == false and .can_push == false' <<<"$BODY" >/dev/null || fail "other worktree: $BODY"
+EXPORT="/instances/$A/repos/fixture/app/export"
+req GET "$EXPORT" "$ADMIN"; expect 200 "export the main clone"
+jq -e '[.files[] | select(.path == "app.txt") | .contentBase64 | @base64d] == ["base\n"]' <<<"$BODY" >/dev/null || fail "main clone export bytes"
+docker exec "aag-$A" sh -eu -c 'cd "$HOME/work/worktrees/fixture/app/codex"; printf "private.txt\n" >.araraignore; printf "ignored fixture\n" >private.txt'
+req GET "$EXPORT?agent=codex" "$ADMIN"; expect 200 "export the current agent worktree"
+jq -e '[.files[] | select(.path == "app.txt") | .contentBase64 | @base64d] == ["staged\nworking\n"] and [.files[] | select(.path == "new.txt") | .contentBase64 | @base64d] == ["untracked content\n"]' <<<"$BODY" >/dev/null || fail "worktree export bytes"
+jq -e 'all(.files[]; .path != "private.txt")' <<<"$BODY" >/dev/null || fail "Arara ignore rule not applied"
+ok "worktree export honors .araraignore"
+req GET "$EXPORT?agent=claude" "$ADMIN"; expect 404 "do not fall back to the clone for a missing worktree"
 docker exec -i "aag-$A" sh -eu <<'SH'
 cd "$HOME/work/worktrees/fixture/app/codex"
+rm .araraignore private.txt
 git config --unset filter.fixture.clean
 git add .
 git commit -qm changes

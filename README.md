@@ -172,8 +172,10 @@ Em `GITHUB_REDIRECT_URL`, coloque uma página do backend integrador. Ela recebe 
 curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/github/connect
 curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/github/callback -d '{"code":"…","state":"…"}'
 curl -s "${H[@]}" http://localhost:3000/api/instances/$ID/github/repos
+curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/github/repos -d '{"name":"site"}'
 curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/repos -d '{"full_name":"octo/app","select":true}'
 curl -s "${H[@]}" "http://localhost:3000/api/instances/$ID/repos/changes?full_name=octo%2Fapp&agent=codex&include_diff=true"
+curl -s "${H[@]}" "http://localhost:3000/api/instances/$ID/repos/octo/app/export?agent=codex&dir=src"
 curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/repos/octo/app/push -d '{"agent":"codex"}'
 curl -s "${H[@]}" -X DELETE http://localhost:3000/api/instances/$ID/github
 ```
@@ -181,6 +183,7 @@ curl -s "${H[@]}" -X DELETE http://localhost:3000/api/instances/$ID/github
 - O token fica cifrado no banco, vinculado à instância, e nunca entra no container.
 - Cada agente trabalha no próprio worktree, na branch `arara/<agente>`.
 - O push só aceita branches `arara/*`.
+- A exportação (`/export`) devolve em base64 os arquivos do clone ou, com `agent`, do worktree do agente, sem metadados Git, ignorados, links simbólicos ou físicos e arquivos sensíveis. Limites: 200 arquivos, 10 MiB por arquivo e 50 MiB no total (excesso retorna 413).
 
 ## Conexão dos três CLIs
 
@@ -263,3 +266,7 @@ go test -race ./...
 ## Licença
 
 MIT. Veja [`LICENSE`](LICENSE).
+
+## Prévia de projetos
+
+A API permite executar snapshots offline em containers descartáveis e buscar recursos pelo loopback do container. As prévias herdam a autenticação servidor a servidor do gateway e têm limites próprios de CPU, memória, PIDs e tempo. Consulte as [rotas e o contrato de isolamento](docs/ac-web-integration.md#prévia-isolada).

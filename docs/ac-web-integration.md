@@ -132,8 +132,10 @@ Outras operações:
 |---|---|
 | Estado (valida o token no GitHub) | `GET /api/instances/{id}/github` |
 | Listar repositórios acessíveis | `GET /api/instances/{id}/github/repos?page=1` |
+| Criar repositório privado inicializado | `POST /api/instances/{id}/github/repos` com `{ "name": "site" }` |
 | Clonar ou atualizar na instância | `POST /api/instances/{id}/repos` `{ "full_name": "owner/name", "select": true }` |
 | Repositórios clonados | `GET /api/instances/{id}/repos` |
+| Exportar arquivos do clone ou do worktree de um agente | `GET /api/instances/{id}/repos/{owner}/{name}/export?agent=codex&dir=src` |
 | Alterações no worktree | `GET /api/instances/{id}/repos/changes?full_name=owner%2Fname&agent=codex&include_diff=true` |
 | Escolher o repositório padrão | `PATCH /api/instances/{id}` `{ "selected_repo": "owner/name" }` |
 | Enviar o trabalho de um agente | `POST /api/instances/{id}/repos/{owner}/{name}/push` `{ "agent": "codex" }` |
@@ -237,3 +239,13 @@ Formato único:
 
 Agente não conectado devolve `null` sem executar nada (o `agy` sem login espera um login interativo). Cada consulta roda com `timeout 20` dentro do container. O AC-WEB interpreta o payload com os mesmos parsers do Arara AI (`src/cli/usage.ts`), mostra os limites no seletor de modelo e calcula quanto cada resposta gastou comparando a leitura antes e depois da execução.
 
+
+A exportação devolve `files` com `path` relativo a `dir` e `contentBase64`. Com `agent`, lê o worktree desse agente (branch `arara/<agente>`, onde ficam as alterações dele); sem `agent`, lê o clone principal. Inclui arquivos versionados e novos não ignorados; exclui metadados Git, arquivos ignorados, links simbólicos, arquivos com mais de um link físico e arquivos sensíveis (`.env*`, chaves, `.npmrc`, `.netrc`, credenciais); limita a 200 arquivos, 10 MiB por arquivo e 50 MiB no total. Instância desligada retorna `409 instance_not_running`; agente desconhecido retorna `404 unknown_agent`; diretório absoluto, com `..`, barra invertida ou caractere de controle retorna `400 invalid_export_dir`; clone, worktree ou diretório ausente retorna `404 export_not_found`; limite excedido retorna `413 export_too_large`; arquivo alterado durante a leitura retorna `409 export_changed`.
+
+A criação de repositório retorna `409 repo_exists` só quando o GitHub recusa o campo `name` (nome já existe na conta); outras validações recusadas viram `502 github_unavailable`. Conexão sem permissão para criar repositórios (GitHub responde 403 ou 404) retorna `403 repo_forbidden`.
+
+## Prévia isolada
+
+Use `POST /api/previews/{scope}/{key}` com `{files:[{path,contentBase64}]}` e aguarde `202`. O consumidor autentica o titular, determina `scope` e `key` e usa `apikey` no canal servidor a servidor. `GET /api/previews/{scope}/{key}/content?path=/` retorna `{status,contentType,contentBase64}` em JSON. `DELETE /api/previews/{scope}/{key}` encerra e retorna `204`. Consulte o OpenAPI para os status.
+
+O gateway limita a 200 arquivos, 10 MiB por arquivo, 50 MiB por snapshot, 2 MiB por resposta, uma sessão por escopo e quatro por processo por padrão (`PREVIEW_MAX_ACTIVE`, de 1 a 16). O container offline usa 256 MiB sem swap, 0,5 CPU, 64 PIDs, sem portas ou volumes de agentes, com 2 min de ociosidade e 10 min de duração. O projeto serve um diretório com `index.html` ou inicia o servidor pelo script `start` em `PORT=4173`, com `build` opcional. A chave do gateway fica no consumidor servidor. Renderize o corpo do projeto em ambiente isolado, sem acesso a credenciais do consumidor.

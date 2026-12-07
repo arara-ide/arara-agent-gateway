@@ -27,6 +27,7 @@ type Config struct {
 	IdleCheckInterval    time.Duration
 	AutoStart            bool
 	MaxActiveInstances   int
+	MaxActivePreviews    int
 	MaxAgentsPerInstance int
 	RunTimeout           time.Duration
 	SessionRetentionDays int
@@ -91,6 +92,7 @@ func Load(getenv Getenv) (Config, error) {
 		IdleCheckInterval:    time.Duration(integer("IDLE_CHECK_INTERVAL_SECONDS", 15, 1)) * time.Second,
 		AutoStart:            boolean("AUTO_START", false),
 		MaxActiveInstances:   integer("MAX_ACTIVE_INSTANCES", 10, 1),
+		MaxActivePreviews:    integer("PREVIEW_MAX_ACTIVE", 4, 1),
 		MaxAgentsPerInstance: integer("MAX_AGENTS_PER_INSTANCE", 3, 1),
 		RunTimeout:           time.Duration(integer("RUN_TIMEOUT_SECONDS", 3600, 30)) * time.Second,
 		SessionRetentionDays: integer("SESSION_RETENTION_DAYS", 30, 1),
@@ -99,6 +101,10 @@ func Load(getenv Getenv) (Config, error) {
 		ContainerNetwork:     str("CONTAINER_NETWORK", "aag-instances"),
 		RuntimeImage:         str("RUNTIME_IMAGE", "arara-agent-runtime:local"),
 		DockerSocket:         str("DOCKER_SOCKET", "/var/run/docker.sock"),
+	}
+
+	if cfg.MaxActivePreviews > 16 {
+		errs = append(errs, errors.New("PREVIEW_MAX_ACTIVE must be <= 16"))
 	}
 
 	switch cfg.LogLevel {

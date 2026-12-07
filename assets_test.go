@@ -116,7 +116,7 @@ func TestOpenAPICoversEveryRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := string(OpenAPI)
-	for _, m := range regexp.MustCompile(`s\.handle\("([A-Z]+) ([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+	for _, m := range regexp.MustCompile(`s\.handle(?:WithBodyLimit)?\("([A-Z]+) ([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
 		path, method := m[2], strings.ToLower(m[1])
 		idx := strings.Index(spec, "\n  "+path+":\n")
 		if idx < 0 {

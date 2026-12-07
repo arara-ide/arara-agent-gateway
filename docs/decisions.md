@@ -56,6 +56,8 @@ Registro das escolhas de arquitetura, com motivo e alternativas descartadas. Com
 - Clone em `~/work/repos/<owner>/<name>` e um worktree por agente em `~/work/worktrees/<owner>/<name>/<agent>`, na branch `arara/<agent>`. O worktree é persistente, porque as sessões do Claude são ligadas à pasta.
 - O push só aceita `arara/*`. O agente faz commits locais, mas não tem credencial para enviar. O envio passa sempre pelo endpoint de push.
 - `git merge --ff-only` no clone principal durante o sync. O clone principal nunca recebe alterações dos agentes.
+- Exportação (`internal/github/export.go`, `exportScript`): roda `node` dentro do container da instância, porque o gateway não lê o volume diretamente. Cada componente é aberto relativo ao descritor anterior por `/proc/self/fd/<fd>/<nome>` com `O_NOFOLLOW`, o equivalente a `openat` sem dependência nativa; links simbólicos em qualquer nível são ignorados ou recusados. A raiz precisa ter caminho canônico igual ao pedido (`readlink` do descritor), o que recusa ancestrais trocados por links simbólicos. Arquivos com `nlink != 1` são ignorados, porque um link físico criado pelo agente poderia publicar credenciais do volume (`~/.codex/auth.json`, `~/.claude/.credentials.json`). A lista vem de `git ls-files --cached --others --exclude-standard` com `core.fsmonitor=false`, `GIT_CONFIG_GLOBAL=/dev/null` e `GIT_CONFIG_NOSYSTEM=1`; esses comandos não executam filtros nem hooks do repositório. `safe.directory` não é necessário: o `exec` roda com o mesmo usuário 1000 que criou clone e worktrees. Arquivo cujo tamanho muda durante a leitura encerra com `export_changed` em vez de publicar conteúdo parcial. O script depende de `/proc` e só roda em Linux; `export_script_linux_test.go` o executa com Node e Git reais em repositório temporário, no CI Linux.
+- Sem `agent`, a exportação lê o clone principal, que só avança por `merge --ff-only` no sync. As alterações dos agentes ficam nos worktrees, então a publicação de um site deve passar `agent`.
 
 ## Retenção
 
@@ -69,3 +71,7 @@ Registro das escolhas de arquitetura, com motivo e alternativas descartadas. Com
 - Para endurecimento adicional, pode-se ativar `CONTAINER_RUNTIME=runsc` (gVisor) e regras na cadeia `DOCKER-USER` bloqueando acesso à rede do host e a metadados de nuvem.
 - Volumes locais do Docker não têm cota de disco. Monitore o uso ou use um driver de volume com cota.
 - O gateway precisa do socket do Docker, que equivale a root no host. Proteja o processo e não o exponha sem TLS.
+
+## Prévia efêmera de projetos
+
+O gateway recebe snapshots em rotas dedicadas e reutiliza a imagem configurada do runtime. Cria um container descartável fora do volume e da rede das instâncias, extrai somente arquivos regulares em tmpfs e conecta ao HTTP do projeto com `docker exec`, usando o loopback do container. O envelope JSON preserva o status, tipo e bytes sob limite e evita encaminhar cabeçalhos do projeto. O escopo e a autorização do titular são responsabilidade do consumidor, que usa a API de servidor a servidor. A reconciliação exige posse de um lock exclusivo e filtra pelo namespace persistido no SQLite para remover somente os containers daquela instalação.

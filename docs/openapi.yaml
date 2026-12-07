@@ -20,6 +20,7 @@ tags:
   - name: runs
   - name: agents
   - name: repos
+  - name: previews
   - name: github
 paths:
   /api/health:
@@ -554,6 +555,33 @@ paths:
                   has_more: { type: boolean }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [github]
+      summary: Create an initialized private repository for the connected user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "201":
+          description: Created repository
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repo: { $ref: "#/components/schemas/GitHubRepo" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "repo_forbidden when the GitHub connection cannot create repositories", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "repo_exists when the name is taken, github_expired or github_not_connected", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { $ref: "#/components/responses/Error" }
   /api/instances/{id}/repos:
     parameters: [{ $ref: "#/components/parameters/InstanceId" }]
     get:
@@ -635,6 +663,45 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/instances/{id}/repos/{owner}/{name}/export:
+    parameters:
+      - { $ref: "#/components/parameters/InstanceId" }
+      - { name: owner, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [repos]
+      summary: Export files from the cloned repository or an agent worktree
+      description: Excludes Git metadata, ignored files, symbolic and hard links and sensitive files. Limits are 200 files, 10 MiB per file and 50 MiB total.
+      parameters:
+        - { name: agent, in: query, schema: { $ref: "#/components/schemas/AgentName" }, description: Exports the agent worktree (branch arara/<agent>); omitted exports the main clone }
+        - { name: dir, in: query, schema: { type: string }, description: Relative directory; defaults to the root and must not contain .. components, backslashes or control characters }
+      responses:
+        "200":
+          description: Files relative to the requested directory
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [path, contentBase64]
+                      properties:
+                        path: { type: string }
+                        contentBase64: { type: string, contentEncoding: base64 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/instances/{id}/repos/{owner}/{name}/push:
     parameters:
       - { $ref: "#/components/parameters/InstanceId" }
@@ -668,6 +735,78 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/previews/{scope}/{key}:
+    parameters:
+      - $ref: "#/components/parameters/PreviewScope"
+      - $ref: "#/components/parameters/PreviewKey"
+    post:
+      tags: [previews]
+      summary: Start an isolated offline preview from a file snapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              additionalProperties: false
+              properties:
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [path, contentBase64]
+                    additionalProperties: false
+                    properties:
+                      path: { type: string, maxLength: 1024 }
+                      contentBase64: { type: string, contentEncoding: base64 }
+      responses:
+        "202": { description: Preview accepted }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [previews]
+      summary: Stop a scoped preview
+      responses:
+        "204": { description: Preview stopped or absent }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/previews/{scope}/{key}/content:
+    parameters:
+      - $ref: "#/components/parameters/PreviewScope"
+      - $ref: "#/components/parameters/PreviewKey"
+    get:
+      tags: [previews]
+      summary: Fetch one preview resource through the container loopback
+      parameters:
+        - in: query
+          name: path
+          schema: { type: string, default: "/", maxLength: 2048 }
+      responses:
+        "200":
+          description: Project status, media type and bytes encoded as JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, contentType, contentBase64]
+                properties:
+                  status: { type: integer, minimum: 200, maximum: 599 }
+                  contentType: { type: string }
+                  contentBase64: { type: string, contentEncoding: base64 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     apikey:
@@ -675,6 +814,16 @@ components:
       in: header
       name: apikey
   parameters:
+    PreviewScope:
+      name: scope
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+    PreviewKey:
+      name: key
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
     InstanceId:
       name: id
       in: path

@@ -160,8 +160,9 @@ func (e *Engine) ListContainers(_ context.Context, label string) ([]docker.Conta
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []docker.ContainerInfo
+	key, value, hasValue := strings.Cut(label, "=")
 	for name, c := range e.Containers {
-		if _, ok := c.Spec.Labels[label]; ok {
+		if actual, ok := c.Spec.Labels[key]; ok && (!hasValue || value == actual) {
 			out = append(out, docker.ContainerInfo{ID: name, Name: "/" + name, Running: c.Running, Labels: c.Spec.Labels})
 		}
 	}

@@ -153,6 +153,9 @@ func (c *Client) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 		"LogConfig":      map[string]any{"Type": "none"},
 		"Privileged":     false,
 	}
+	if spec.AutoRemove {
+		host["AutoRemove"] = true
+	}
 	if spec.Runtime != "" {
 		host["Runtime"] = spec.Runtime
 	}
@@ -245,6 +248,12 @@ func (c *Client) Exec(ctx context.Context, spec ExecSpec) (Process, error) {
 	conn, err := d.DialContext(ctx, "unix", c.socket)
 	if err != nil {
 		return nil, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			conn.Close()
+			return nil, err
+		}
 	}
 	start := map[string]any{"Detach": false, "Tty": spec.Tty}
 	if spec.Tty {
