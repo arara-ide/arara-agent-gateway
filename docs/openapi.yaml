@@ -914,6 +914,14 @@ components:
         session_id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", description: Continue this CLI session }
         model: { type: string, maxLength: 80 }
         repo: { type: string, description: "owner/name already cloned; defaults to the instance selected_repo" }
+        tools:
+          type: object
+          description: "Optional HTTP MCP server for this run only (Claude Code and Codex; Antigravity ignores it). The token goes to the CLI through an environment variable and is never stored."
+          required: [name, url, token]
+          properties:
+            name: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
+            url: { type: string, format: uri, description: https only, no credentials }
+            token: { type: string, maxLength: 4096, description: Sent as Authorization Bearer }
     Run:
       type: object
       properties:

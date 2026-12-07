@@ -32,6 +32,7 @@ var (
 	ErrInvalidSession   = errors.New("invalid session_id")
 	ErrInvalidModel     = errors.New("invalid model")
 	ErrInvalidEffort    = errors.New("invalid effort")
+	ErrInvalidTools     = errors.New("invalid tools")
 	ErrAgentBusy        = errors.New("this agent already has an active run in the instance")
 	ErrInstanceBusy     = errors.New("maximum number of active agents for this instance reached")
 	ErrNotAuthenticated = errors.New("agent is not authenticated for this instance")
@@ -54,6 +55,7 @@ type Request struct {
 	Model     string
 	Effort    string
 	Repo      string
+	Tools     *agent.ToolServer
 }
 
 type activeRun struct {
@@ -122,6 +124,9 @@ func Validate(req Request) error {
 	}
 	if req.Effort != "" && !agent.ValidEffort(req.Effort) {
 		return ErrInvalidEffort
+	}
+	if req.Tools != nil && !agent.ValidToolServer(*req.Tools) {
+		return ErrInvalidTools
 	}
 	return nil
 }
@@ -195,7 +200,8 @@ func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req
 		return store.Run{}, err
 	}
 	act.hub.Publish("status", map[string]any{"run_id": r.ID, "agent": name, "status": r.Status})
-	cmd := a.Run(agent.RunInput{Prompt: req.Prompt, SessionID: req.SessionID, Model: req.Model, Effort: req.Effort, UseAPIKey: creds.UseAPIKey})
+	cmd := a.Run(agent.RunInput{Prompt: req.Prompt, SessionID: req.SessionID, Model: req.Model, Effort: req.Effort, UseAPIKey: creds.UseAPIKey, Tools: req.Tools})
+	creds.Env = append(append([]string{}, creds.Env...), req.Tools.Env()...)
 	go m.execute(rctx, in, a, act, cmd, cwd, creds, release)
 	return r, nil
 }
