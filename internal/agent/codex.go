@@ -24,6 +24,9 @@ func (Codex) Run(in RunInput) Command {
 	if in.Effort != "" {
 		args = append(args, "-c", `model_reasoning_effort="`+in.Effort+`"`)
 	}
+	if in.Tools != nil {
+		args = append(args, codexToolArgs(*in.Tools)...)
+	}
 	if in.SessionID != "" {
 		args = append(args, in.SessionID)
 	}
@@ -114,12 +117,13 @@ func (p *codexParser) Line(line []byte) []Event {
 			Message string `json:"message"`
 		} `json:"error"`
 		Item struct {
-			Type    string `json:"type"`
-			Text    string `json:"text"`
-			Command string `json:"command"`
-			Server  string `json:"server"`
-			Tool    string `json:"tool"`
-			Changes []struct {
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Command   string          `json:"command"`
+			Server    string          `json:"server"`
+			Tool      string          `json:"tool"`
+			Arguments json.RawMessage `json:"arguments"`
+			Changes   []struct {
 				Path string `json:"path"`
 			} `json:"changes"`
 		} `json:"item"`
@@ -138,7 +142,7 @@ func (p *codexParser) Line(line []byte) []Event {
 		case "command_execution":
 			return []Event{{Type: "tool", Tool: "command", Detail: truncate(msg.Item.Command, 300)}}
 		case "mcp_tool_call":
-			return []Event{{Type: "tool", Tool: msg.Item.Server + "." + msg.Item.Tool}}
+			return []Event{{Type: "tool", Tool: msg.Item.Server + "." + msg.Item.Tool, Detail: truncate(string(msg.Item.Arguments), 300)}}
 		}
 	case "item.completed":
 		switch msg.Item.Type {
