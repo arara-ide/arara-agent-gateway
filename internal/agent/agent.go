@@ -19,6 +19,7 @@ type Event struct {
 	SessionID string `json:"session_id,omitempty"`
 	Tool      string `json:"tool,omitempty"`
 	Detail    string `json:"detail,omitempty"`
+	Active    *bool  `json:"active,omitempty"`
 }
 
 type Outcome struct {

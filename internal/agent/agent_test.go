@@ -227,3 +227,20 @@ func TestReasoningEvents(t *testing.T) {
 		t.Fatalf("codex reason=%+v blank=%+v", reason, blank)
 	}
 }
+
+func TestClaudeCompactionStatus(t *testing.T) {
+	parser := Claude{}.NewParser()
+	for _, tc := range []struct {
+		frame  string
+		active bool
+	}{
+		{`{"type":"system","subtype":"status","status":"compacting"}`, true},
+		{`{"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":900}}`, false},
+		{`{"type":"system","subtype":"status","status":null}`, false},
+	} {
+		events := parser.Line([]byte(tc.frame))
+		if len(events) != 1 || events[0].Type != "compaction" || events[0].Active == nil || *events[0].Active != tc.active {
+			t.Fatalf("unexpected compaction event: %+v", events)
+		}
+	}
+}
