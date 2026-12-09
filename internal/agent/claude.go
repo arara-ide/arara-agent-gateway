@@ -108,13 +108,15 @@ type claudeParser struct {
 
 func (p *claudeParser) Line(line []byte) []Event {
 	var msg struct {
-		Type      string          `json:"type"`
-		Subtype   string          `json:"subtype"`
-		SessionID string          `json:"session_id"`
-		IsError   bool            `json:"is_error"`
-		Result    string          `json:"result"`
-		Event     json.RawMessage `json:"event"`
-		Message   struct {
+		Type            string          `json:"type"`
+		Subtype         string          `json:"subtype"`
+		Status          json.RawMessage `json:"status"`
+		ParentToolUseID string          `json:"parent_tool_use_id"`
+		SessionID       string          `json:"session_id"`
+		IsError         bool            `json:"is_error"`
+		Result          string          `json:"result"`
+		Event           json.RawMessage `json:"event"`
+		Message         struct {
 			Content []struct {
 				Type  string          `json:"type"`
 				Name  string          `json:"name"`
@@ -128,6 +130,12 @@ func (p *claudeParser) Line(line []byte) []Event {
 	var events []Event
 	switch msg.Type {
 	case "system":
+		if msg.ParentToolUseID == "" {
+			active := msg.Subtype == "status" && string(msg.Status) == `"compacting"`
+			if active || msg.Subtype == "compact_boundary" || (msg.Subtype == "status" && string(msg.Status) == "null") {
+				events = append(events, Event{Type: "compaction", Active: &active})
+			}
+		}
 		if msg.Subtype == "init" && msg.SessionID != "" && p.out.SessionID == "" {
 			p.out.SessionID = msg.SessionID
 			events = append(events, Event{Type: "session", SessionID: msg.SessionID})
