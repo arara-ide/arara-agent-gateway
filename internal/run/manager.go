@@ -56,6 +56,7 @@ type Request struct {
 	Effort    string
 	Repo      string
 	Tools     *agent.ToolServer
+	Provider  *agent.ManagedProvider
 }
 
 type activeRun struct {
@@ -138,9 +139,12 @@ func (m *Manager) reserve(in store.Instance, name string) error {
 }
 
 func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req Request) (store.Run, error) {
-	a, ok := agent.Get(name)
+	a, ok := agent.RunAdapter(name)
 	if !ok {
 		return store.Run{}, ErrUnknownAgent
+	}
+	if !agent.ValidProvider(name, req.Provider) {
+		return store.Run{}, ErrInvalidTools
 	}
 	if err := Validate(req); err != nil {
 		return store.Run{}, err
@@ -155,10 +159,15 @@ func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req
 	if err != nil {
 		return store.Run{}, err
 	}
-	creds, err := m.conn.Credentials(ctx, in.ID, a)
-	if err != nil {
-		release()
-		return store.Run{}, err
+	var creds connect.Credentials
+	if req.Provider != nil {
+		creds = connect.Credentials{Env: req.Provider.Env(), UseAPIKey: true}
+	} else {
+		creds, err = m.conn.Credentials(ctx, in.ID, a)
+		if err != nil {
+			release()
+			return store.Run{}, err
+		}
 	}
 	if !creds.UseAPIKey {
 		if !supportsAccount(a) || m.conn.Probe(ctx, in, a).Status != store.ConnConnected {
@@ -201,6 +210,9 @@ func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req
 	}
 	act.hub.Publish("status", map[string]any{"run_id": r.ID, "agent": name, "status": r.Status})
 	cmd := a.Run(agent.RunInput{Prompt: req.Prompt, SessionID: req.SessionID, Model: req.Model, Effort: req.Effort, UseAPIKey: creds.UseAPIKey, Tools: req.Tools})
+	if req.Provider != nil {
+		cmd.Args = append(cmd.Args, "--setting-sources", "")
+	}
 	creds.Env = append(append([]string{}, creds.Env...), req.Tools.Env()...)
 	go m.execute(rctx, in, a, act, cmd, cwd, creds, release)
 	return r, nil
@@ -277,7 +289,9 @@ func (m *Manager) execute(ctx context.Context, in store.Instance, a agent.Adapte
 		r.Status, r.ErrorCode, r.ErrorMessage = store.RunTimedOut, "run_timeout", "The run exceeded the configured timeout"
 	case out.AuthError || ((out.Failed || exitCode != 0) && a.IsAuthFailure(stderr+"\n"+out.Message)):
 		r.Status, r.ErrorCode, r.ErrorMessage = store.RunFailed, "agent_not_authenticated", firstNonEmpty(out.Message, "The agent is not authenticated")
-		m.conn.MarkAuthFailure(context.Background(), in.ID, a.Name(), creds.Method)
+		if r.Agent != agent.ManagedName {
+			m.conn.MarkAuthFailure(context.Background(), in.ID, a.Name(), creds.Method)
+		}
 	case execErr != nil:
 		r.Status, r.ErrorCode, r.ErrorMessage = store.RunFailed, "exec_failed", "Could not execute the agent in the instance"
 		m.log.Warn("run exec failed", "run", r.ID, "error", execErr)

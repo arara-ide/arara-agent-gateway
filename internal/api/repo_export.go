@@ -20,7 +20,7 @@ func (s *Server) exportRepo(w http.ResponseWriter, r *http.Request) error {
 	}
 	query := r.URL.Query()
 	agentName := query.Get("agent")
-	if _, ok := agent.Get(agentName); agentName != "" && !ok {
+	if _, ok := agent.RunAdapter(agentName); agentName != "" && !ok {
 		return run.ErrUnknownAgent
 	}
 	result, err := s.Workspace.Export(r.Context(), in, r.PathValue("owner")+"/"+r.PathValue("name"), agentName, query.Get("dir"))

@@ -335,3 +335,33 @@ func TestAgentUsageIsReadPerInstanceWithoutPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedAgentIsScopedToOneRun(t *testing.T) {
+	h := newHarness(t)
+	id := h.instance(t, "managed")
+	base := "/api/instances/" + id
+	h.do(t, "POST", base+"/start", adminKey, nil)
+	body := map[string]any{"prompt": "hello"}
+	send := func(name string) resp {
+		return h.do(t, "POST", base+"/agents/"+name+"/run", adminKey, body)
+	}
+	if r := send("arara"); r.status != 400 {
+		t.Fatalf("missing provider: %d", r.status)
+	}
+	provider := map[string]string{"url": "http://example.test", "token": "temporary-secret"}
+	body["provider"] = provider
+	if r := send("arara"); r.status != 400 {
+		t.Fatalf("insecure provider: %d", r.status)
+	}
+	provider["url"] = "https://example.test"
+	if r := send("claude"); r.status != 400 {
+		t.Fatalf("unexpected provider: %d", r.status)
+	}
+	if r := send("arara"); r.status != 202 || strings.Contains(string(r.raw), "temporary-secret") || r.body["run"].(map[string]any)["agent"] != "arara" {
+		t.Fatalf("managed run: %d", r.status)
+	}
+	other := h.instance(t, "other")
+	if r := h.do(t, "GET", "/api/instances/"+other+"/history", adminKey, nil); strings.Contains(string(r.raw), "hello") {
+		t.Fatal("shared history")
+	}
+}

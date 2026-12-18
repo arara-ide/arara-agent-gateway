@@ -20,7 +20,7 @@ func (s *Server) repoChanges(w http.ResponseWriter, r *http.Request) error {
 	}
 	query := r.URL.Query()
 	agentName := query.Get("agent")
-	if _, ok := agent.Get(agentName); !ok {
+	if _, ok := agent.RunAdapter(agentName); !ok {
 		return run.ErrUnknownAgent
 	}
 	includeDiff := query.Get("include_diff")
