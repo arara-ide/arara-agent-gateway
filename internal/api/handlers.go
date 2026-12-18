@@ -164,6 +164,25 @@ func (s *Server) deleteInstance(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Server) applyInstanceLease(w http.ResponseWriter, r *http.Request) error {
+	in, err := s.instanceParam(r)
+	if err != nil {
+		return err
+	}
+	var body instance.LeaseCommand
+	if err := decode(r, &body); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 25*time.Second)
+	defer cancel()
+	in, err = s.Instances.ApplyLease(ctx, in.ID, body)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"instance": s.view(in)})
+	return nil
+}
+
 func (s *Server) startInstance(w http.ResponseWriter, r *http.Request) error {
 	in, err := s.instanceParam(r)
 	if err != nil {
@@ -292,13 +311,14 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var body struct {
-		Prompt    string                 `json:"prompt"`
-		SessionID string                 `json:"session_id"`
-		Model     string                 `json:"model"`
-		Effort    string                 `json:"effort"`
-		Repo      string                 `json:"repo"`
-		Provider  *agent.ManagedProvider `json:"provider"`
-		Tools     *struct {
+		Prompt          string                 `json:"prompt"`
+		SessionID       string                 `json:"session_id"`
+		Model           string                 `json:"model"`
+		Effort          string                 `json:"effort"`
+		Repo            string                 `json:"repo"`
+		Provider        *agent.ManagedProvider `json:"provider"`
+		LeaseGeneration int64                  `json:"lease_generation"`
+		Tools           *struct {
 			Name  string `json:"name"`
 			URL   string `json:"url"`
 			Token string `json:"token"`
@@ -326,12 +346,12 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	ctx := context.WithoutCancel(r.Context())
-	if in.State != store.StateRunning && s.AutoStart {
+	if in.State != store.StateRunning && s.AutoStart && body.LeaseGeneration == 0 {
 		if in, err = s.Instances.Start(ctx, in.ID); err != nil {
 			return err
 		}
 	}
-	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools, Provider: body.Provider})
+	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools, Provider: body.Provider, LeaseGeneration: body.LeaseGeneration})
 	if err != nil {
 		return err
 	}

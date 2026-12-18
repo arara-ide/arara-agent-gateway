@@ -70,9 +70,13 @@ func NewID(prefix string) string {
 func ContainerName(id string) string { return "aag-" + id }
 func VolumeName(id string) string    { return "aag-" + id }
 
-func (m *Manager) lock(id string) func() {
+func (m *Manager) instanceLock(id string) *sync.Mutex {
 	v, _ := m.locks.LoadOrStore(id, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
+	return v.(*sync.Mutex)
+}
+
+func (m *Manager) lock(id string) func() {
+	mu := m.instanceLock(id)
 	mu.Lock()
 	return mu.Unlock
 }
@@ -96,6 +100,17 @@ func (m *Manager) Busy(id string) int {
 func (m *Manager) Start(ctx context.Context, id string) (store.Instance, error) {
 	unlock := m.lock(id)
 	defer unlock()
+	lease, err := m.store.InstanceLease(ctx, id)
+	if err != nil {
+		return store.Instance{}, err
+	}
+	if lease.Generation != 0 {
+		return store.Instance{}, ErrNotRunning
+	}
+	return m.startLocked(ctx, id)
+}
+
+func (m *Manager) startLocked(ctx context.Context, id string) (store.Instance, error) {
 	in, err := m.store.GetInstance(ctx, id)
 	if err != nil {
 		return store.Instance{}, err
@@ -197,6 +212,13 @@ func (m *Manager) boot(ctx context.Context, in store.Instance) error {
 func (m *Manager) Stop(ctx context.Context, id string) (store.Instance, error) {
 	unlock := m.lock(id)
 	defer unlock()
+	lease, err := m.store.InstanceLease(ctx, id)
+	if err != nil {
+		return store.Instance{}, err
+	}
+	if lease.Generation != 0 {
+		return store.Instance{}, ErrNotRunning
+	}
 	return m.stopLocked(ctx, id)
 }
 
@@ -241,6 +263,9 @@ func (m *Manager) StopIfIdle(ctx context.Context, id string, timeout time.Durati
 	if m.now().Sub(in.LastActivityAt) < timeout {
 		return false, nil
 	}
+	if err := m.closeLease(ctx, id); err != nil {
+		return false, err
+	}
 	if _, err := m.stopLocked(ctx, id); err != nil {
 		return false, err
 	}
@@ -270,13 +295,25 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 }
 
 func (m *Manager) Acquire(ctx context.Context, id string) (func(), error) {
+	return m.acquire(ctx, id, nil)
+}
+
+func (m *Manager) AcquireLease(ctx context.Context, id string, generation int64) (func(), error) {
+	return m.acquire(ctx, id, &generation)
+}
+
+func (m *Manager) acquire(ctx context.Context, id string, generation *int64) (func(), error) {
 	unlock := m.lock(id)
 	defer unlock()
 	in, err := m.store.GetInstance(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if in.State != store.StateRunning {
+	lease, err := m.store.InstanceLease(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if (generation != nil && lease.Generation != *generation) || in.State != store.StateRunning || (lease.Generation != 0 && lease.DeadlineMS <= m.now().UnixMilli()) {
 		return nil, ErrNotRunning
 	}
 	m.mu.Lock()
@@ -334,10 +371,26 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			if err := m.store.SetInstanceState(ctx, in.ID, store.StateRunning, ContainerName(in.ID), ""); err != nil {
 				return err
 			}
-			if err := m.store.TouchInstance(ctx, in.ID, now); err != nil {
+			lease, err := m.store.InstanceLease(ctx, in.ID)
+			if err != nil {
 				return err
 			}
-			if _, err := docker.Output(ctx, m.engine, docker.ExecSpec{Container: ContainerName(in.ID), Cmd: []string{"aag-kill", "all"}}, nil, 4096); err != nil {
+			attempt, cancel := context.WithTimeout(ctx, 15*time.Second)
+			if lease.Generation != 0 && lease.DeadlineMS <= now.UnixMilli() {
+				_, err := m.stopLeaseLocked(attempt, in.ID, lease.Generation)
+				cancel()
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			if err := m.store.TouchInstance(ctx, in.ID, now); err != nil {
+				cancel()
+				return err
+			}
+			_, err = docker.Output(attempt, m.engine, docker.ExecSpec{Container: ContainerName(in.ID), Cmd: []string{"aag-kill", "all"}}, nil, 4096)
+			cancel()
+			if err != nil {
 				m.log.Warn("orphan process cleanup failed", "instance", in.ID, "error", err)
 			}
 			continue

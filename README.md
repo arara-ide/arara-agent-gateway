@@ -274,3 +274,8 @@ A API permite executar snapshots offline em containers descartáveis e buscar re
 ## Execução gerenciada
 
 O gateway também aceita execuções gerenciadas no caminho `agents/arara/run`. O servidor chamador fornece um endpoint HTTPS compatível com Messages e um token temporário por execução. Consulte o [contrato de integração](docs/openapi.yaml).
+
+
+## Sessões de instâncias gerenciadas
+
+Consumidores autorizados iniciam, renovam e encerram sessões em `POST /api/instances/{id}/lease`. Envie `action`, um inteiro crescente em `generation` e o prazo `expires_at` em ISO 8601 para iniciar ou renovar. Execuções gerenciadas devem enviar `lease_generation`. O gateway guarda o prazo e a geração no SQLite, desliga containers vencidos mesmo durante uma execução e preserva os volumes. Um desligamento de geração anterior retorna HTTP 409. Renovar só estende uma sessão ativa. [Contrato OpenAPI](docs/openapi.yaml).

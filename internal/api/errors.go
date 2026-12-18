@@ -45,6 +45,7 @@ var errorTable = []struct {
 	{preview.ErrRuntime, newError(http.StatusBadGateway, "preview_failed", preview.ErrRuntime.Error())},
 	{preview.ErrResponseTooLarge, newError(http.StatusBadGateway, "preview_response_too_large", preview.ErrResponseTooLarge.Error())},
 	{store.ErrNotFound, errNotFound},
+	{instance.ErrInvalidLease, errBadJSON},
 	{instance.ErrNotRunning, newError(http.StatusConflict, "instance_not_running", "Start the instance before this operation")},
 	{instance.ErrCapacity, newError(http.StatusTooManyRequests, "capacity_reached", "Maximum number of active instances reached")},
 	{instance.ErrImageMissing, newError(http.StatusServiceUnavailable, "runtime_image_missing", "The runtime image is not available on the Docker host")},

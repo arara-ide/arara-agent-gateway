@@ -103,6 +103,7 @@ func runMain() error {
 	if err := previews.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile previews: %w", err)
 	}
+	go instances.WatchLeases(ctx)
 	go idle.New(st, instances, cfg.IdleTimeout, cfg.IdleCheckInterval, log).Run(ctx)
 
 	srv := &http.Server{

@@ -48,4 +48,9 @@ var migrations = []string{
 	)`,
 	`CREATE TABLE IF NOT EXISTS gateway_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	`INSERT OR IGNORE INTO gateway_metadata(key, value) VALUES ('preview_namespace', lower(hex(randomblob(16))))`,
+	`CREATE TABLE IF NOT EXISTS instance_leases (
+		instance_id TEXT PRIMARY KEY REFERENCES instances(id) ON DELETE CASCADE,
+		generation INTEGER NOT NULL,
+		deadline_ms INTEGER NOT NULL
+	)`,
 }
