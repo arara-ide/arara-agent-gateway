@@ -209,9 +209,10 @@ func (s *Server) instanceStatus(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"instance": s.view(in),
-		"agents":   s.agentConnections(r.Context(), in),
-		"github":   connView(gh),
+		"instance":      s.view(in),
+		"managed_agent": agent.ManagedName,
+		"agents":        s.agentConnections(r.Context(), in),
+		"github":        connView(gh),
 	})
 	return nil
 }
@@ -291,11 +292,12 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var body struct {
-		Prompt    string `json:"prompt"`
-		SessionID string `json:"session_id"`
-		Model     string `json:"model"`
-		Effort    string `json:"effort"`
-		Repo      string `json:"repo"`
+		Prompt    string                 `json:"prompt"`
+		SessionID string                 `json:"session_id"`
+		Model     string                 `json:"model"`
+		Effort    string                 `json:"effort"`
+		Repo      string                 `json:"repo"`
+		Provider  *agent.ManagedProvider `json:"provider"`
 		Tools     *struct {
 			Name  string `json:"name"`
 			URL   string `json:"url"`
@@ -305,8 +307,11 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if _, ok := agent.Get(r.PathValue("agent")); !ok {
+	if _, ok := agent.RunAdapter(r.PathValue("agent")); !ok {
 		return run.ErrUnknownAgent
+	}
+	if !agent.ValidProvider(r.PathValue("agent"), body.Provider) {
+		return run.ErrInvalidTools
 	}
 	var tools *agent.ToolServer
 	if body.Tools != nil {
@@ -326,7 +331,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools})
+	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools, Provider: body.Provider})
 	if err != nil {
 		return err
 	}
@@ -504,7 +509,7 @@ func (s *Server) pushRepo(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if _, ok := agent.Get(body.Agent); !ok {
+	if _, ok := agent.RunAdapter(body.Agent); !ok {
 		return run.ErrUnknownAgent
 	}
 	full := r.PathValue("owner") + "/" + r.PathValue("name")
