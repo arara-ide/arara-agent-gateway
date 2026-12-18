@@ -248,7 +248,7 @@ Tudo sobrevive a desligamento manual ou automático, a reinício do container, d
 
 ## Integração com o AC-WEB
 
-O contrato completo para o backend do AC-WEB (PWA e Desktop) está em [`docs/ac-web-integration.md`](docs/ac-web-integration.md). Ele cobre autenticação, mapeamento de instâncias, estados, erros, GitHub, login dos CLIs e repasse do streaming.
+O contrato completo para o backend do AC-WEB (PWA e Desktop) está em [`docs/openapi.yaml`](docs/openapi.yaml). Ele cobre autenticação, mapeamento de instâncias, estados, erros, GitHub, login dos CLIs e repasse do streaming.
 
 ## Desenvolvimento
 
@@ -269,8 +269,8 @@ MIT. Veja [`LICENSE`](LICENSE).
 
 ## Prévia de projetos
 
-A API permite executar snapshots offline em containers descartáveis e buscar recursos pelo loopback do container. As prévias herdam a autenticação servidor a servidor do gateway e têm limites próprios de CPU, memória, PIDs e tempo. Consulte as [rotas e o contrato de isolamento](docs/ac-web-integration.md#prévia-isolada).
+A API permite executar snapshots offline em containers descartáveis e buscar recursos pelo loopback do container. As prévias herdam a autenticação servidor a servidor do gateway e têm limites próprios de CPU, memória, PIDs e tempo. Consulte as [rotas e o contrato de isolamento](docs/openapi.yaml).
 
 ## Execução gerenciada
 
-O gateway também aceita execuções gerenciadas no caminho `agents/arara/run`. O servidor chamador fornece um endpoint HTTPS compatível com Messages e um token temporário por execução. Consulte o [contrato de integração](docs/ac-web-integration.md#execução-gerenciada).
+O gateway também aceita execuções gerenciadas no caminho `agents/arara/run`. O servidor chamador fornece um endpoint HTTPS compatível com Messages e um token temporário por execução. Consulte o [contrato de integração](docs/openapi.yaml).
