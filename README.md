@@ -270,3 +270,7 @@ MIT. Veja [`LICENSE`](LICENSE).
 ## Prévia de projetos
 
 A API permite executar snapshots offline em containers descartáveis e buscar recursos pelo loopback do container. As prévias herdam a autenticação servidor a servidor do gateway e têm limites próprios de CPU, memória, PIDs e tempo. Consulte as [rotas e o contrato de isolamento](docs/ac-web-integration.md#prévia-isolada).
+
+## Execução gerenciada
+
+O gateway também aceita execuções gerenciadas no caminho `agents/arara/run`. O servidor chamador fornece um endpoint HTTPS compatível com Messages e um token temporário por execução. Consulte o [contrato de integração](docs/ac-web-integration.md#execução-gerenciada).

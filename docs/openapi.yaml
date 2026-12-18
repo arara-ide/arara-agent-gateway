@@ -184,6 +184,7 @@ paths:
                 type: object
                 properties:
                   instance: { $ref: "#/components/schemas/Instance" }
+                  managed_agent: { type: string, enum: [arara] }
                   agents:
                     type: array
                     items: { $ref: "#/components/schemas/Connection" }
@@ -317,7 +318,7 @@ paths:
   /api/instances/{id}/agents/{agent}/run:
     parameters:
       - { $ref: "#/components/parameters/InstanceId" }
-      - { $ref: "#/components/parameters/Agent" }
+      - { name: agent, in: path, required: true, schema: { $ref: "#/components/schemas/RunAgent" } }
     post:
       tags: [runs]
       summary: Start a run; follow it with the stream endpoint
@@ -636,7 +637,7 @@ paths:
       description: Uses local Git refs without fetching or starting the instance. A missing worktree is clean.
       parameters:
         - { name: full_name, in: query, required: true, schema: { type: string, example: octo/app } }
-        - { name: agent, in: query, required: true, schema: { $ref: "#/components/schemas/AgentName" } }
+        - { name: agent, in: query, required: true, schema: { $ref: "#/components/schemas/RunAgent" } }
         - { name: include_diff, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
@@ -673,7 +674,7 @@ paths:
       summary: Export files from the cloned repository or an agent worktree
       description: Excludes Git metadata, ignored files, symbolic and hard links and sensitive files. Limits are 200 files, 10 MiB per file and 50 MiB total.
       parameters:
-        - { name: agent, in: query, schema: { $ref: "#/components/schemas/AgentName" }, description: Exports the agent worktree (branch arara/<agent>); omitted exports the main clone }
+        - { name: agent, in: query, schema: { $ref: "#/components/schemas/RunAgent" }, description: Exports the agent worktree (branch arara/<agent>); omitted exports the main clone }
         - { name: dir, in: query, schema: { type: string }, description: Relative directory; defaults to the root and must not contain .. components, backslashes or control characters }
       responses:
         "200":
@@ -719,7 +720,7 @@ paths:
               additionalProperties: false
               required: [agent]
               properties:
-                agent: { $ref: "#/components/schemas/AgentName" }
+                agent: { $ref: "#/components/schemas/RunAgent" }
                 branch: { type: string, description: "Defaults to arara/<agent>; must start with arara/" }
       responses:
         "200":
@@ -854,6 +855,10 @@ components:
             properties:
               instance: { $ref: "#/components/schemas/Instance" }
   schemas:
+    RunAgent:
+      oneOf:
+        - { $ref: "#/components/schemas/AgentName" }
+        - { type: string, enum: [arara] }
     AgentName:
       type: string
       enum: [claude, codex, antigravity]
@@ -903,7 +908,7 @@ components:
         active_runs: { type: integer }
         running_agents:
           type: array
-          items: { $ref: "#/components/schemas/AgentName" }
+          items: { $ref: "#/components/schemas/RunAgent" }
         last_error: { type: string }
     RunRequest:
       type: object
@@ -914,6 +919,13 @@ components:
         session_id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", description: Continue this CLI session }
         model: { type: string, maxLength: 80 }
         repo: { type: string, description: "owner/name already cloned; defaults to the instance selected_repo" }
+        provider:
+          type: object
+          description: Required only for arara. Per-run HTTPS endpoint compatible with the Messages API and a short-lived bearer credential.
+          required: [url, token]
+          properties:
+            url: { type: string, format: uri, maxLength: 2048 }
+            token: { type: string, maxLength: 4096, writeOnly: true }
         tools:
           type: object
           description: "Optional HTTP MCP server for this run only (Claude Code and Codex; Antigravity ignores it). The token goes to the CLI through an environment variable and is never stored."
@@ -927,7 +939,7 @@ components:
       properties:
         id: { type: string }
         instance_id: { type: string }
-        agent: { $ref: "#/components/schemas/AgentName" }
+        agent: { $ref: "#/components/schemas/RunAgent" }
         prompt: { type: string }
         response: { type: string }
         status: { type: string, enum: [running, succeeded, failed, cancelled, timed_out, interrupted] }
