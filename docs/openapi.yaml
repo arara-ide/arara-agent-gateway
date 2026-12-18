@@ -170,6 +170,29 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/InstanceResponse" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/instances/{id}/lease:
+    parameters: [{ $ref: "#/components/parameters/InstanceId" }]
+    post:
+      tags: [instances]
+      summary: Start, renew or stop a managed instance under a durable lease generation
+      description: A closed or expired generation cannot start or renew. A stop for an older generation returns 409. Once managed, legacy start and stop return 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, generation]
+              properties:
+                action: { type: string, enum: [start, renew, stop] }
+                generation: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                expires_at: { type: string, format: date-time, description: Required for start and renew }
+      responses:
+        "200": { $ref: "#/components/responses/InstanceResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/instances/{id}/status:
     parameters: [{ $ref: "#/components/parameters/InstanceId" }]
     get:
@@ -916,6 +939,7 @@ components:
       required: [prompt]
       properties:
         prompt: { type: string, minLength: 1, maxLength: 102400 }
+        lease_generation: { type: integer, minimum: 1, description: Required for a managed lease and must match the active generation }
         session_id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", description: Continue this CLI session }
         model: { type: string, maxLength: 80 }
         repo: { type: string, description: "owner/name already cloned; defaults to the instance selected_repo" }

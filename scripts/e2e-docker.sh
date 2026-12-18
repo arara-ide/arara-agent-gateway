@@ -87,6 +87,34 @@ req GET /instances ""; expect 401 "missing apikey is rejected"
 req GET /instances "wrong"; expect 401 "invalid apikey is rejected"
 req GET /instances "$ADMIN"; expect 200 "apikey is accepted"
 
+log "managed instance leases"
+req POST /instances "$ADMIN" '{"name":"lease fixture"}'; expect 201 "create lease fixture"
+LEASE_ID="$(jq -er '.instance.id' <<<"$BODY")"
+CREATED="$CREATED $LEASE_ID"
+LEASE="/instances/$LEASE_ID/lease"
+LEASE_EXPIRY="$(jq -nr 'now + 5 | todate')"
+req POST "$LEASE" "$ADMIN" "$(jq -nc --arg expires "$LEASE_EXPIRY" '{action:"start",generation:1,expires_at:$expires}')"
+expect 200 "lease starts Docker runtime"
+docker container inspect "aag-$LEASE_ID" >/dev/null
+for _ in $(seq 1 20); do
+  req GET "/instances/$LEASE_ID" "$ADMIN"
+  [ "$(jq -r '.instance.state' <<<"$BODY")" = stopped ] && break
+  sleep 0.5
+done
+[ "$(jq -r '.instance.state' <<<"$BODY")" = stopped ] || fail "gateway did not expire the lease"
+if docker container inspect "aag-$LEASE_ID" >/dev/null 2>&1; then fail "expired container still exists"; fi
+docker volume inspect "aag-$LEASE_ID" >/dev/null || fail "expired lease removed the volume"
+ok "gateway removes expired container and preserves volume without a backend"
+LEASE_EXPIRY="$(jq -nr 'now + 60 | todate')"
+req POST "$LEASE" "$ADMIN" "$(jq -nc --arg expires "$LEASE_EXPIRY" '{action:"start",generation:2,expires_at:$expires}')"
+expect 200 "next generation starts"
+req POST "$LEASE" "$ADMIN" '{"action":"stop","generation":1}'; expect 409 "old stop leaves current generation alone"
+[ "$(docker container inspect -f '{{.State.Running}}' "aag-$LEASE_ID")" = true ] || fail "old stop affected current runtime"
+req POST "$LEASE" "$ADMIN" '{"action":"stop","generation":2}'; expect 200 "current stop ends the lease"
+req POST "$LEASE" "$ADMIN" "$(jq -nc --arg expires "$LEASE_EXPIRY" '{action:"start",generation:2,expires_at:$expires}')"
+expect 409 "stopped generation cannot reopen the runtime"
+[ "${E2E_LEASE_ONLY:-0}" != 1 ] || exit 0
+
 log "private preview"
 PREVIEW_SCOPE="e2e-$RANDOM"
 PREVIEW_PATH="/previews/$PREVIEW_SCOPE/fixture"
@@ -107,12 +135,12 @@ PREVIEW_PATH=""
 
 log "instance lifecycle"
 req POST /instances "$ADMIN" '{"name":"e2e-a"}'; expect 201 "create first instance"
-A="$(jq -r .instance.id <<<"$BODY")"; CREATED="$A"
+A="$(jq -r .instance.id <<<"$BODY")"; CREATED="$CREATED $A"
 [ "$(jq -r .instance.state <<<"$BODY")" = stopped ] || fail "new instance must be stopped"
 docker container inspect "aag-$A" >/dev/null 2>&1 && fail "container created before start"
 ok "creation does not start a container"
 req POST /instances "$ADMIN" '{"name":"e2e-b"}'; expect 201 "create second instance freely"
-B="$(jq -r .instance.id <<<"$BODY")"; CREATED="$A $B"
+B="$(jq -r .instance.id <<<"$BODY")"; CREATED="$CREATED $B"
 [ "$A" != "$B" ] || fail "second instance reused first id"
 ok "multiple instances can be created"
 

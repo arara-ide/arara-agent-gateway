@@ -161,6 +161,7 @@ func (s *Server) routes() {
 	s.handle("PATCH /api/instances/{id}", s.updateInstance)
 	s.handle("DELETE /api/instances/{id}", s.deleteInstance)
 	s.handle("POST /api/instances/{id}/start", s.startInstance)
+	s.handle("POST /api/instances/{id}/lease", s.applyInstanceLease)
 	s.handle("POST /api/instances/{id}/stop", s.stopInstance)
 	s.handle("GET /api/instances/{id}/status", s.instanceStatus)
 	s.handle("GET /api/instances/{id}/history", s.history)

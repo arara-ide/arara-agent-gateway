@@ -50,13 +50,14 @@ type Settings struct {
 }
 
 type Request struct {
-	Prompt    string
-	SessionID string
-	Model     string
-	Effort    string
-	Repo      string
-	Tools     *agent.ToolServer
-	Provider  *agent.ManagedProvider
+	Prompt          string
+	SessionID       string
+	Model           string
+	Effort          string
+	Repo            string
+	Tools           *agent.ToolServer
+	Provider        *agent.ManagedProvider
+	LeaseGeneration int64
 }
 
 type activeRun struct {
@@ -155,7 +156,7 @@ func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req
 	if err := m.reserve(in, name); err != nil {
 		return store.Run{}, err
 	}
-	release, err := m.inst.Acquire(ctx, in.ID)
+	release, err := m.inst.AcquireLease(ctx, in.ID, req.LeaseGeneration)
 	if err != nil {
 		return store.Run{}, err
 	}
