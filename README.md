@@ -184,6 +184,7 @@ curl -s "${H[@]}" -X DELETE http://localhost:3000/api/instances/$ID/github
 - O token fica cifrado no banco, vinculado à instância, e nunca entra no container.
 - Cada agente trabalha no próprio worktree, na branch `arara/<agente>`.
 - O push só aceita branches `arara/*`.
+- Para consultar o que entraria numa exportação sem ler o conteúdo dos arquivos, substitua `/export` por [`/manifest`](docs/ac-web-integration.md). Cada item contém apenas `path` e `size` em bytes.
 - A exportação (`/export`) devolve em base64 os arquivos do clone ou, com `agent`, do worktree do agente, sem metadados Git, ignorados, links simbólicos ou físicos e arquivos sensíveis. Limites: 200 arquivos, 10 MiB por arquivo e 50 MiB no total (excesso retorna 413).
 - A exportação do workspace do agente (`/agents/{agent}/export`) lê a pasta usada pelas execuções sem repositório (`/home/agent/work/<agente>`). Se a pasta for um repositório Git, valem as mesmas regras; se não for, entram todos os arquivos comuns, exceto sensíveis, `node_modules` e `.vercel`, com os mesmos limites.
 

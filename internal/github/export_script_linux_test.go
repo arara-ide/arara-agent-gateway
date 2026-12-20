@@ -280,6 +280,27 @@ func TestExportScriptReadsAgentWorkspaceWithoutRepository(t *testing.T) {
 	}
 }
 
+func TestExportScriptHonorsIgnoresWithoutRepository(t *testing.T) {
+	_, root := workspaceDir(t)
+	write(t, filepath.Join(root, ".araraignore"), "/index.html\n")
+	write(t, filepath.Join(root, ".gitignore"), "package.json\n")
+	write(t, filepath.Join(root, "assets", ".gitignore"), "app.css\n")
+	write(t, filepath.Join(root, "package.json"), "{}")
+	write(t, filepath.Join(root, "visible.txt"), "visible")
+	files, code := runExportScriptMode(t, root, "", exportModeWorkspace, defaultExportLimits)
+	if code != 0 || files["visible.txt"] != "visible" {
+		t.Fatalf("workspace export %d: %v", code, files)
+	}
+	for _, path := range []string{"index.html", "package.json", "assets/app.css"} {
+		if _, ok := files[path]; ok {
+			t.Errorf("ignored path %q in export", path)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".git")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("workspace was initialized: %v", err)
+	}
+}
+
 func TestExportScriptRejectsUnsafeAgentWorkspace(t *testing.T) {
 	base, root := workspaceDir(t)
 	for _, dir := range []string{"linkdir", "missing", ".ssh", "node_modules/../.ssh"} {

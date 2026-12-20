@@ -43,9 +43,17 @@ type ExportFile struct {
 	ContentBase64 string `json:"contentBase64"`
 }
 
-type ExportResult struct {
-	Files []ExportFile `json:"files"`
+type ManifestEntry struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
 }
+
+type exportList[T any] struct {
+	Files []T `json:"files"`
+}
+
+type ExportResult = exportList[ExportFile]
+type Manifest = exportList[ManifestEntry]
 
 func ValidExportDir(dir string) bool {
 	if path.IsAbs(dir) || strings.Contains(dir, `\`) || strings.ContainsFunc(dir, unicode.IsControl) {
@@ -92,33 +100,51 @@ func exportError(code int) error {
 }
 
 func (w *Workspace) Export(ctx context.Context, in store.Instance, fullName, agentName, dir string) (ExportResult, error) {
-	owner, name, err := ParseFullName(fullName)
-	if err != nil {
-		return ExportResult{}, err
-	}
-	return w.export(ctx, in, ExportRoot(owner, name, agentName), dir, exportModeRepo)
+	return readExport[ExportFile](ctx, w, in, fullName, agentName, dir, exportModeRepo, false)
 }
 
 func (w *Workspace) ExportAgentWorkspace(ctx context.Context, in store.Instance, agentName, dir string) (ExportResult, error) {
-	return w.export(ctx, in, instance.AgentDir(agentName), dir, exportModeWorkspace)
+	return readExport[ExportFile](ctx, w, in, "", agentName, dir, exportModeWorkspace, false)
 }
 
-func (w *Workspace) export(ctx context.Context, in store.Instance, root, dir, mode string) (ExportResult, error) {
+func (w *Workspace) Manifest(ctx context.Context, in store.Instance, fullName, agentName, dir string) (Manifest, error) {
+	mode := exportModeWorkspace
+	if fullName != "" {
+		mode = exportModeRepo
+	}
+	return readExport[ManifestEntry](ctx, w, in, fullName, agentName, dir, mode, true)
+}
+
+func readExport[T any](ctx context.Context, w *Workspace, in store.Instance, fullName, agentName, dir, mode string, manifest bool) (exportList[T], error) {
+	root := instance.AgentDir(agentName)
+	if mode == exportModeRepo {
+		owner, name, err := ParseFullName(fullName)
+		if err != nil {
+			return exportList[T]{}, err
+		}
+		root = ExportRoot(owner, name, agentName)
+	}
 	if !ValidExportDir(dir) {
-		return ExportResult{}, ErrInvalidExportDir
+		return exportList[T]{}, ErrInvalidExportDir
 	}
 	ctx, cancel := context.WithTimeout(ctx, exportTimeout)
 	defer cancel()
-	res, err := docker.Output(ctx, w.engine, docker.ExecSpec{Container: instance.ContainerName(in.ID), Cmd: exportCommand(root, dir, mode, defaultExportLimits), Env: exportEnv}, nil, exportOutputLimit)
+	cmd := exportCommand(root, dir, mode, defaultExportLimits)
+	limit := int64(exportOutputLimit)
+	if manifest {
+		cmd = append(cmd, "manifest")
+		limit = 1 << 20
+	}
+	res, err := docker.Output(ctx, w.engine, docker.ExecSpec{Container: instance.ContainerName(in.ID), Cmd: cmd, Env: exportEnv}, nil, limit)
 	if err != nil {
-		return ExportResult{}, err
+		return exportList[T]{}, err
 	}
 	if err := exportError(res.ExitCode); err != nil {
-		return ExportResult{}, err
+		return exportList[T]{}, err
 	}
-	var result ExportResult
+	var result exportList[T]
 	if err := json.Unmarshal([]byte(res.Stdout), &result); err != nil || result.Files == nil {
-		return ExportResult{}, ErrGitFailed
+		return exportList[T]{}, ErrGitFailed
 	}
 	return result, nil
 }
@@ -126,7 +152,8 @@ func (w *Workspace) export(ctx context.Context, in store.Instance, root, dir, mo
 const exportScript = `
 const fs = require('fs');
 const {spawnSync} = require('child_process');
-const [root, requested, maxFiles, maxFile, maxTotal, mode] = process.argv.slice(1).map((value, index) => index < 2 || index > 4 ? value : Number(value));
+const [root, requested, maxFiles, maxFile, maxTotal, mode, format] = process.argv.slice(1).map((value, index) => index < 2 || index > 4 ? value : Number(value));
+const manifest = format === 'manifest';
 const {O_RDONLY, O_NOFOLLOW, O_DIRECTORY, O_NONBLOCK} = fs.constants;
 const secretNames = new Set(['.git', '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.htpasswd', '.git-credentials', 'credentials', 'credentials.json']);
 const secretPrefixes = ['.env', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'];
@@ -155,9 +182,9 @@ try {
   dirfd = next;
  }
 } catch { process.exit(2); }
-const git = (args, options) => spawnSync('git', ['-C', root, '-c', 'core.fsmonitor=false', ...args], {maxBuffer: 16 * 1024 * 1024, ...options});
-const listPaths = ['ls-files', '-z', '--cached', '--others'];
-const listTracked = () => {
+const listGitFiles = (options = []) => {
+ const git = (args, extra) => spawnSync('git', ['-C', root, ...options, '-c', 'core.fsmonitor=false', ...args], {maxBuffer: 16 * 1024 * 1024, ...extra});
+ const listPaths = ['ls-files', '-z', '--cached', '--others'];
  const listed = git([...listPaths, '--exclude-standard']);
  if (listed.error || listed.status !== 0) process.exit(4);
  const ignore = git(['check-ignore', '--no-index', '-z', '--stdin'], {input: listed.stdout});
@@ -181,6 +208,7 @@ const listTracked = () => {
 };
 const listWorkspace = () => {
  const entries = [];
+ let hasRules = false;
  const visit = (fd, base, depth) => {
   if (depth > 32) process.exit(3);
   let children;
@@ -188,6 +216,7 @@ const listWorkspace = () => {
   for (const child of children) {
    if (sensitive(child.name) || skippedDirs.has(child.name)) continue;
    const relative = base ? base + '/' + child.name : child.name;
+   if (child.name === '.gitignore' || relative === '.araraignore') hasRules = true;
    if (child.isFile()) {
     entries.push(relative);
     if (entries.length > maxFiles) process.exit(3);
@@ -199,9 +228,15 @@ const listWorkspace = () => {
   }
  };
  visit(rootfd, '', 0);
- return entries;
+ if (!hasRules) return entries;
+ const metadata = fs.mkdtempSync('/tmp/aag-export-');
+ process.once('exit', () => fs.rmSync(metadata, {recursive: true}));
+ const init = spawnSync('git', ['init', '--quiet', '--bare', '--template=', metadata]);
+ if (init.error || init.status !== 0) process.exit(4);
+ const allowed = new Set(listGitFiles(['--git-dir=' + metadata, '--work-tree=' + root]));
+ return entries.filter(entry => allowed.has(entry));
 };
-const entries = tracked ? listTracked() : listWorkspace();
+const entries = tracked ? listGitFiles() : listWorkspace();
 const prefix = segments(requested).join('/');
 const read = relative => {
  const names = relative.split('/'), opened = [];
@@ -213,6 +248,7 @@ const read = relative => {
   const stat = fs.fstatSync(fd);
   if (!stat.isFile() || stat.nlink !== 1) return null;
   if (stat.size > maxFile) process.exit(3);
+  if (manifest) return stat.size;
   const buffer = Buffer.alloc(stat.size + 1);
   let size = 0, count;
   while (size < buffer.length && (count = fs.readSync(fd, buffer, size, buffer.length - size, null)) > 0) size += count;
@@ -234,10 +270,11 @@ for (const entry of entries) {
  if (prefix && !entry.startsWith(prefix + '/')) continue;
  const relative = prefix ? entry.slice(prefix.length + 1) : entry;
  const data = read(relative);
- if (!data) continue;
- if (files.length >= maxFiles || total + data.length > maxTotal) process.exit(3);
- total += data.length;
- files.push({path: relative, contentBase64: data.toString('base64')});
+ if (data === null) continue;
+ const size = manifest ? data : data.length;
+ if (files.length >= maxFiles || total + size > maxTotal) process.exit(3);
+ total += size;
+ files.push(manifest ? {path: relative, size} : {path: relative, contentBase64: data.toString('base64')});
 }
 process.stdout.write(JSON.stringify({files}));
 `

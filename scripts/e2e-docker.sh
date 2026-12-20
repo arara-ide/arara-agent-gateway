@@ -199,6 +199,15 @@ req GET "$EXPORT?agent=codex" "$ADMIN"; expect 200 "export the current agent wor
 jq -e '[.files[] | select(.path == "app.txt") | .contentBase64 | @base64d] == ["staged\nworking\n"] and [.files[] | select(.path == "new.txt") | .contentBase64 | @base64d] == ["untracked content\n"]' <<<"$BODY" >/dev/null || fail "worktree export bytes"
 jq -e 'all(.files[]; .path != "private.txt")' <<<"$BODY" >/dev/null || fail "Arara ignore rule not applied"
 ok "worktree export honors .araraignore"
+req GET "/instances/$A/repos/fixture/app/manifest?agent=codex" "$ADMIN"; expect 200 "list the current agent worktree without file contents"
+jq -e 'all(.files[]; keys == ["path","size"] and .path != "private.txt") and [.files[] | select(.path == "new.txt") | .size] == [18]' <<<"$BODY" >/dev/null || fail "worktree metadata"
+docker exec "aag-$A" sh -eu -c 'mkdir -p "$HOME/work/codex/web"; cd "$HOME/work/codex/web"; printf page >index.html; touch empty .env; ln -s index.html link'
+req GET "/instances/$A/agents/codex/manifest?dir=web" "$ADMIN"; expect 200 "describe a workspace without exporting its contents"
+jq -e '(.files | sort_by(.path)) == [{"path":"empty","size":0},{"path":"index.html","size":4}]' <<<"$BODY" >/dev/null || fail "workspace metadata"
+docker exec "aag-$A" sh -eu -c 'cd "$HOME/work/codex"; printf "web/index.html\n" >.araraignore; printf "web/package.json\n" >.gitignore; printf "{}" >web/package.json'
+req GET "/instances/$A/agents/codex/manifest?dir=web" "$ADMIN"; expect 200 "honor ignore rules without a repository"
+jq -e '.files == [{"path":"empty","size":0}]' <<<"$BODY" >/dev/null || fail "ignored workspace files"
+ok "manifests only expose paths and sizes for exportable files"
 req GET "$EXPORT?agent=claude" "$ADMIN"; expect 404 "do not fall back to the clone for a missing worktree"
 docker exec -i "aag-$A" sh -eu <<'SH'
 cd "$HOME/work/worktrees/fixture/app/codex"
