@@ -24,6 +24,10 @@ const (
 	tmpfsOptions = "rw,nosuid,nodev,size=1g,uid=1000,gid=1000,mode=1777"
 )
 
+func AgentDir(agentName string) string {
+	return WorkDir + "/" + agentName
+}
+
 var (
 	ErrNotRunning   = errors.New("instance is not running")
 	ErrCapacity     = errors.New("maximum number of active instances reached")

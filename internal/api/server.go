@@ -194,6 +194,7 @@ func (s *Server) routes() {
 	s.handle("POST /api/instances/{id}/repos", s.syncRepo)
 	s.handle("POST /api/instances/{id}/repos/{owner}/{name}/push", s.pushRepo)
 	s.handle("GET /api/instances/{id}/repos/{owner}/{name}/export", s.exportRepo)
+	s.handle("GET /api/instances/{id}/agents/{agent}/export", s.exportAgentWorkspace)
 	s.handleWithBodyLimit("POST /api/previews/{scope}/{key}", s.startPreview, preview.MaxBodyBytes)
 	s.handle("GET /api/previews/{scope}/{key}/content", s.readPreview)
 	s.handle("DELETE /api/previews/{scope}/{key}", s.stopPreview)

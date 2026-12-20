@@ -176,6 +176,7 @@ curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/github/repos -
 curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/repos -d '{"full_name":"octo/app","select":true}'
 curl -s "${H[@]}" "http://localhost:3000/api/instances/$ID/repos/changes?full_name=octo%2Fapp&agent=codex&include_diff=true"
 curl -s "${H[@]}" "http://localhost:3000/api/instances/$ID/repos/octo/app/export?agent=codex&dir=src"
+curl -s "${H[@]}" "http://localhost:3000/api/instances/$ID/agents/antigravity/export"
 curl -s "${H[@]}" -X POST http://localhost:3000/api/instances/$ID/repos/octo/app/push -d '{"agent":"codex"}'
 curl -s "${H[@]}" -X DELETE http://localhost:3000/api/instances/$ID/github
 ```
@@ -184,6 +185,7 @@ curl -s "${H[@]}" -X DELETE http://localhost:3000/api/instances/$ID/github
 - Cada agente trabalha no próprio worktree, na branch `arara/<agente>`.
 - O push só aceita branches `arara/*`.
 - A exportação (`/export`) devolve em base64 os arquivos do clone ou, com `agent`, do worktree do agente, sem metadados Git, ignorados, links simbólicos ou físicos e arquivos sensíveis. Limites: 200 arquivos, 10 MiB por arquivo e 50 MiB no total (excesso retorna 413).
+- A exportação do workspace do agente (`/agents/{agent}/export`) lê a pasta usada pelas execuções sem repositório (`/home/agent/work/<agente>`). Se a pasta for um repositório Git, valem as mesmas regras; se não for, entram todos os arquivos comuns, exceto sensíveis, `node_modules` e `.vercel`, com os mesmos limites.
 
 ## Conexão dos três CLIs
 

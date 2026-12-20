@@ -30,3 +30,24 @@ func (s *Server) exportRepo(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, result)
 	return nil
 }
+
+func (s *Server) exportAgentWorkspace(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	in, err := s.instanceParam(r)
+	if err != nil {
+		return err
+	}
+	if in.State != store.StateRunning {
+		return instance.ErrNotRunning
+	}
+	agentName := r.PathValue("agent")
+	if _, ok := agent.RunAdapter(agentName); !ok {
+		return run.ErrUnknownAgent
+	}
+	result, err := s.Workspace.ExportAgentWorkspace(r.Context(), in, agentName, r.URL.Query().Get("dir"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, result)
+	return nil
+}
