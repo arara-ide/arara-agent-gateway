@@ -176,7 +176,7 @@ func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req
 			return store.Run{}, ErrNotAuthenticated
 		}
 	}
-	cwd := instance.WorkDir + "/" + name
+	cwd := instance.AgentDir(name)
 	if req.Repo != "" && m.ws != nil {
 		cwd, err = m.ws.Prepare(ctx, in, name, req.Repo)
 		if err != nil {

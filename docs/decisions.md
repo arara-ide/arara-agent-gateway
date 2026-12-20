@@ -81,3 +81,7 @@ O gateway recebe snapshots em rotas dedicadas e reutiliza a imagem configurada d
 ## Execução gerenciada
 
 `internal/agent/managed.go`, `RunAdapter` e `ManagedProvider.Env` reutilizam o executor e o parser de Claude Code. A execução usa diretório de configuração e worktree separados, ignora configurações do projeto e recebe a credencial temporária por ambiente. Falhas de autenticação não alteram a conta Claude.
+
+## Exportação do workspace do agente
+
+`internal/github/export.go`, `Workspace.ExportAgentWorkspace`: execuções sem repositório rodam em `instance.AgentDir(agente)`, pasta que pode não ser Git. O mesmo script de exportação recebe o modo `workspace`; sem `.git`, ele percorre a árvore por descritores com `O_NOFOLLOW`, ignora links simbólicos e físicos, arquivos sensíveis, `node_modules` e `.vercel`, e aplica os limites da exportação de repositório. Nesse modo não há `.gitignore` nem `.araraignore` a aplicar, porque o Git não existe na pasta; se a pasta for Git, valem as regras do modo `repo`. A rota existe para o consumidor publicar sites criados sem GitHub.

@@ -17,7 +17,12 @@ import (
 
 func runExportScript(t *testing.T, root, dir string, limits exportLimits) (map[string]string, int) {
 	t.Helper()
-	cmd := exec.Command("node", exportCommand(root, dir, limits)[1:]...)
+	return runExportScriptMode(t, root, dir, exportModeRepo, limits)
+}
+
+func runExportScriptMode(t *testing.T, root, dir, mode string, limits exportLimits) (map[string]string, int) {
+	t.Helper()
+	cmd := exec.Command("node", exportCommand(root, dir, mode, limits)[1:]...)
 	cmd.Env = append(os.Environ(), exportEnv...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
@@ -222,5 +227,81 @@ func TestExportScriptReadsAgentWorktree(t *testing.T) {
 	}
 	if _, code := runExportScript(t, filepath.Join(base, "worktrees", "claude"), "site", defaultExportLimits); code != 2 {
 		t.Fatalf("missing worktree: exit %d", code)
+	}
+}
+
+func workspaceDir(t *testing.T) (string, string) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(base, "outside")
+	write(t, filepath.Join(outside, "secret.txt"), "outside secret")
+	root := filepath.Join(base, "antigravity")
+	write(t, filepath.Join(root, "index.html"), "<h1>scratch</h1>")
+	write(t, filepath.Join(root, "assets", "app.css"), "body{}")
+	write(t, filepath.Join(root, ".env"), "TOKEN=1")
+	write(t, filepath.Join(root, "deploy.key"), "key")
+	write(t, filepath.Join(root, ".ssh", "id_ed25519"), "key")
+	write(t, filepath.Join(root, ".vercel", "project.json"), "{}")
+	write(t, filepath.Join(root, "node_modules", "lib", "index.js"), "dependency")
+	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linkdir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(outside, "secret.txt"), filepath.Join(root, "hard.txt")); err != nil {
+		t.Fatal(err)
+	}
+	return base, root
+}
+
+func TestExportScriptReadsAgentWorkspaceWithoutRepository(t *testing.T) {
+	_, root := workspaceDir(t)
+	files, code := runExportScriptMode(t, root, "", exportModeWorkspace, defaultExportLimits)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	keys := make([]string, 0, len(files))
+	for key := range files {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	if !slices.Equal(keys, []string{"assets/app.css", "index.html"}) || files["index.html"] != "<h1>scratch</h1>" {
+		t.Fatalf("files: %v", files)
+	}
+	if sub, code := runExportScriptMode(t, root, "assets", exportModeWorkspace, defaultExportLimits); code != 0 || len(sub) != 1 || sub["app.css"] != "body{}" {
+		t.Fatalf("subdirectory export %d: %v", code, sub)
+	}
+	if _, code := runExportScript(t, root, "", defaultExportLimits); code != 2 {
+		t.Fatalf("repository mode without .git: exit %d", code)
+	}
+}
+
+func TestExportScriptRejectsUnsafeAgentWorkspace(t *testing.T) {
+	base, root := workspaceDir(t)
+	for _, dir := range []string{"linkdir", "missing", ".ssh", "node_modules/../.ssh"} {
+		if _, code := runExportScriptMode(t, root, dir, exportModeWorkspace, defaultExportLimits); code != 2 {
+			t.Fatalf("%s: exit %d", dir, code)
+		}
+	}
+	if _, code := runExportScriptMode(t, filepath.Join(base, "missing"), "", exportModeWorkspace, defaultExportLimits); code != 2 {
+		t.Fatalf("missing workspace: exit %d", code)
+	}
+	if _, code := runExportScriptMode(t, root, "", exportModeWorkspace, exportLimits{files: 1, fileBytes: 1 << 20, totalBytes: 1 << 20}); code != 3 {
+		t.Fatalf("file limit: exit %d", code)
+	}
+}
+
+func TestExportScriptKeepsGitRulesInsideAgentWorkspace(t *testing.T) {
+	_, repo := exportRepo(t)
+	files, code := runExportScriptMode(t, repo, "site", exportModeWorkspace, defaultExportLimits)
+	if code != 0 || files["ignored.log"] != "" || files["index.html"] != "<h1>home</h1>" {
+		t.Fatalf("tracked workspace %d: %v", code, files)
+	}
+	if _, exists := files["ignored.log"]; exists {
+		t.Fatal("gitignored file exported")
 	}
 }
