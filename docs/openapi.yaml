@@ -687,6 +687,26 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/instances/{id}/repos/{owner}/{name}/manifest:
+    parameters:
+      - { $ref: "#/components/parameters/InstanceId" }
+      - { name: owner, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [repos]
+      summary: List exportable paths and sizes from the cloned repository or an agent worktree
+      description: Excludes Git metadata, ignored files, symbolic and hard links and sensitive files. Limits are 200 files, 10 MiB per file and 50 MiB total.
+      parameters:
+        - { name: agent, in: query, schema: { $ref: "#/components/schemas/RunAgent" }, description: Exports the agent worktree (branch arara/<agent>); omitted exports the main clone }
+        - { name: dir, in: query, schema: { type: string }, description: Relative directory; defaults to the root and must not contain .. components, backslashes or control characters }
+      responses:
+        "200": { $ref: "#/components/responses/ExportManifest" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/instances/{id}/repos/{owner}/{name}/export:
     parameters:
       - { $ref: "#/components/parameters/InstanceId" }
@@ -720,6 +740,24 @@ paths:
                       properties:
                         path: { type: string }
                         contentBase64: { type: string, contentEncoding: base64 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/instances/{id}/agents/{agent}/manifest:
+    parameters:
+      - { $ref: "#/components/parameters/InstanceId" }
+      - { name: agent, in: path, required: true, schema: { $ref: "#/components/schemas/RunAgent" } }
+    get:
+      tags: [repos]
+      summary: List exportable paths and sizes from the agent workspace used by runs without a repository
+      description: Reads /home/agent/work/<agent>. When the folder is a Git repository, the same Git and .araraignore rules as the repository export apply; otherwise every regular file is listed except sensitive files, node_modules and .vercel. Symbolic and hard links are never exported. Limits are 200 files, 10 MiB per file and 50 MiB total.
+      parameters:
+        - { name: dir, in: query, schema: { type: string }, description: Relative directory; defaults to the root and must not contain .. components, backslashes or control characters }
+      responses:
+        "200": { $ref: "#/components/responses/ExportManifest" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -906,6 +944,26 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    ExportManifest:
+      description: Relative paths and byte lengths without file contents
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [files]
+            properties:
+              files:
+                type: array
+                maxItems: 200
+                items:
+                  type: object
+                  required: [path, size]
+                  properties:
+                    path: { type: string }
+                    size: { type: integer, minimum: 0, maximum: 10485760 }
     InstanceResponse:
       description: Instance
       content:

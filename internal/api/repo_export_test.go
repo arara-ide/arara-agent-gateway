@@ -103,3 +103,45 @@ func TestExportAgentWorkspace(t *testing.T) {
 		t.Fatalf("stopped instance: %d", got.status)
 	}
 }
+
+func TestExportManifest(t *testing.T) {
+	h := newHarness(t)
+	a, b := h.env.Running(t, "manifest"), h.env.Running(t, "manifest-other")
+	h.env.Engine.SetHandler(func(e *fakedocker.Exec) int {
+		fmt.Fprint(e.Stdout, `{"files":[{"path":"page.html","size":12,"contentBase64":"discard"}]}`)
+		return 0
+	})
+	for _, tc := range []struct{ id, path, root string }{
+		{a.ID, "repos/octo/app/manifest?agent=codex&dir=site", github.WorktreeDir("octo", "app", "codex")},
+		{b.ID, "agents/claude/manifest?dir=site", instance.AgentDir("claude")},
+	} {
+		endpoint := "/api/instances/" + tc.id + "/" + tc.path
+		if got := h.do(t, http.MethodGet, endpoint, "", nil); got.status != 401 {
+			t.Fatalf("unauthorized: %d", got.status)
+		}
+		got := h.do(t, http.MethodGet, endpoint, adminKey, nil)
+		if got.status != 200 || got.header.Get("Cache-Control") != "no-store" || strings.TrimSpace(got.raw) != `{"files":[{"path":"page.html","size":12}]}` {
+			t.Fatalf("manifest: %d %s", got.status, got.raw)
+		}
+		log := h.env.Engine.ExecLog()
+		if spec := log[len(log)-1]; spec.Container != "aag-"+tc.id || len(spec.Cmd) != 10 || spec.Cmd[3] != tc.root || spec.Cmd[4] != "site" || spec.Cmd[9] != "manifest" {
+			t.Fatalf("wrong source %s %q", spec.Container, spec.Cmd)
+		}
+	}
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{
+		{"agents/unknown/manifest", 404},
+		{"repos/octo/app/manifest?agent=unknown", 404},
+		{"agents/claude/manifest?dir=../other", 400},
+	} {
+		if got := h.do(t, http.MethodGet, "/api/instances/"+a.ID+"/"+tc.path, adminKey, nil); got.status != tc.status {
+			t.Fatalf("%s: %d", tc.path, got.status)
+		}
+	}
+	stopped := h.instance(t, "stopped-manifest")
+	if got := h.do(t, http.MethodGet, "/api/instances/"+stopped+"/agents/claude/manifest", adminKey, nil); got.status != 409 {
+		t.Fatalf("stopped: %d", got.status)
+	}
+}
