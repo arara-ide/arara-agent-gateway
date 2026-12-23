@@ -19,25 +19,27 @@ import (
 )
 
 const (
-	MaxPromptBytes   = 100 << 10
-	maxResponseBytes = 256 << 10
-	maxLineBytes     = 8 << 20
-	hubRetention     = 2 * time.Minute
-	stopWait         = 15 * time.Second
+	MaxPromptBytes      = 100 << 10
+	MaxInstructionBytes = 32 << 10
+	maxResponseBytes    = 256 << 10
+	maxLineBytes        = 8 << 20
+	hubRetention        = 2 * time.Minute
+	stopWait            = 15 * time.Second
 )
 
 var (
-	ErrUnknownAgent     = errors.New("unknown agent")
-	ErrInvalidPrompt    = errors.New("prompt must be between 1 and 102400 bytes of valid UTF-8")
-	ErrInvalidSession   = errors.New("invalid session_id")
-	ErrInvalidModel     = errors.New("invalid model")
-	ErrInvalidEffort    = errors.New("invalid effort")
-	ErrInvalidTools     = errors.New("invalid tools")
-	ErrAgentBusy        = errors.New("this agent already has an active run in the instance")
-	ErrInstanceBusy     = errors.New("maximum number of active agents for this instance reached")
-	ErrNotAuthenticated = errors.New("agent is not authenticated for this instance")
-	ErrRunNotFound      = errors.New("run not found")
-	ErrRunFinished      = errors.New("run already finished")
+	ErrUnknownAgent        = errors.New("unknown agent")
+	ErrInvalidPrompt       = errors.New("prompt must be between 1 and 102400 bytes of valid UTF-8")
+	ErrInvalidSession      = errors.New("invalid session_id")
+	ErrInvalidModel        = errors.New("invalid model")
+	ErrInvalidEffort       = errors.New("invalid effort")
+	ErrInvalidTools        = errors.New("invalid tools")
+	ErrInvalidInstructions = errors.New("instructions must be at most 32768 bytes of valid UTF-8")
+	ErrAgentBusy           = errors.New("this agent already has an active run in the instance")
+	ErrInstanceBusy        = errors.New("maximum number of active agents for this instance reached")
+	ErrNotAuthenticated    = errors.New("agent is not authenticated for this instance")
+	ErrRunNotFound         = errors.New("run not found")
+	ErrRunFinished         = errors.New("run already finished")
 )
 
 type Workspace interface {
@@ -51,6 +53,7 @@ type Settings struct {
 
 type Request struct {
 	Prompt          string
+	Instructions    string
 	SessionID       string
 	Model           string
 	Effort          string
@@ -114,9 +117,20 @@ func (m *Manager) ActiveAgents(instanceID string) []string {
 	return out
 }
 
+func ComposePrompt(instructions, prompt string) string {
+	instructions = strings.TrimSpace(instructions)
+	if instructions == "" {
+		return prompt
+	}
+	return instructions + "\n\n" + prompt
+}
+
 func Validate(req Request) error {
 	if req.Prompt == "" || len(req.Prompt) > MaxPromptBytes || !utf8.ValidString(req.Prompt) || strings.ContainsRune(req.Prompt, 0) {
 		return ErrInvalidPrompt
+	}
+	if len(req.Instructions) > MaxInstructionBytes || !utf8.ValidString(req.Instructions) || strings.ContainsRune(req.Instructions, 0) {
+		return ErrInvalidInstructions
 	}
 	if req.SessionID != "" && !agent.ValidSessionID(req.SessionID) {
 		return ErrInvalidSession
@@ -210,7 +224,7 @@ func (m *Manager) Start(ctx context.Context, in store.Instance, name string, req
 		return store.Run{}, err
 	}
 	act.hub.Publish("status", map[string]any{"run_id": r.ID, "agent": name, "status": r.Status})
-	cmd := a.Run(agent.RunInput{Prompt: req.Prompt, SessionID: req.SessionID, Model: req.Model, Effort: req.Effort, UseAPIKey: creds.UseAPIKey, Tools: req.Tools})
+	cmd := a.Run(agent.RunInput{Prompt: ComposePrompt(req.Instructions, req.Prompt), SessionID: req.SessionID, Model: req.Model, Effort: req.Effort, UseAPIKey: creds.UseAPIKey, Tools: req.Tools})
 	if req.Provider != nil {
 		cmd.Args = append(cmd.Args, "--setting-sources", "")
 	}

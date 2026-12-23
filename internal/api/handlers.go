@@ -312,6 +312,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 	}
 	var body struct {
 		Prompt          string                 `json:"prompt"`
+		Instructions    string                 `json:"instructions"`
 		SessionID       string                 `json:"session_id"`
 		Model           string                 `json:"model"`
 		Effort          string                 `json:"effort"`
@@ -337,7 +338,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 	if body.Tools != nil {
 		tools = &agent.ToolServer{Name: body.Tools.Name, URL: body.Tools.URL, Token: body.Tools.Token}
 	}
-	if err := run.Validate(run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Tools: tools}); err != nil {
+	if err := run.Validate(run.Request{Prompt: body.Prompt, Instructions: body.Instructions, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Tools: tools}); err != nil {
 		return err
 	}
 	if body.Repo != "" {
@@ -351,7 +352,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools, Provider: body.Provider, LeaseGeneration: body.LeaseGeneration})
+	rr, err := s.Runs.Start(ctx, in, r.PathValue("agent"), run.Request{Prompt: body.Prompt, Instructions: body.Instructions, SessionID: body.SessionID, Model: body.Model, Effort: body.Effort, Repo: body.Repo, Tools: tools, Provider: body.Provider, LeaseGeneration: body.LeaseGeneration})
 	if err != nil {
 		return err
 	}
