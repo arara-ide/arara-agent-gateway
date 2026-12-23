@@ -308,11 +308,34 @@ func TestStopCancelsActiveRuns(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
-	cases := []run.Request{{Prompt: ""}, {Prompt: strings.Repeat("a", run.MaxPromptBytes+1)}, {Prompt: "x", SessionID: "../etc"}, {Prompt: "x", Model: "--evil"}, {Prompt: "\xff"}}
+	cases := []run.Request{{Prompt: ""}, {Prompt: strings.Repeat("a", run.MaxPromptBytes+1)}, {Prompt: "x", SessionID: "../etc"}, {Prompt: "x", Model: "--evil"}, {Prompt: "\xff"}, {Prompt: "x", Instructions: strings.Repeat("a", run.MaxInstructionBytes+1)}, {Prompt: "x", Instructions: "\xff"}, {Prompt: "x", Instructions: "a\x00"}}
 	for _, c := range cases {
 		if run.Validate(c) == nil {
 			t.Fatalf("accepted invalid request %+v", c.SessionID)
 		}
+	}
+}
+
+func TestInstructionsReachCLIButHistoryKeepsPrompt(t *testing.T) {
+	f := newFixture(t, 3)
+	in := f.env.Running(t, "user-1")
+	f.login(in)
+	r, err := f.runs.Start(context.Background(), in, "claude", run.Request{Prompt: "hello", Instructions: "  follow the plan  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, final := collect(t, f, in, r.ID)
+	if final.Prompt != "hello" || final.Response != "echo: follow the plan\n\nhello" {
+		t.Fatalf("final %+v", final)
+	}
+}
+
+func TestComposePrompt(t *testing.T) {
+	if got := run.ComposePrompt(" \n ", "task"); got != "task" {
+		t.Fatalf("blank instructions changed prompt: %q", got)
+	}
+	if got := run.ComposePrompt("rules", "task"); got != "rules\n\ntask" {
+		t.Fatalf("composed %q", got)
 	}
 }
 

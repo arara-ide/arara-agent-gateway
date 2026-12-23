@@ -1034,6 +1034,7 @@ components:
       required: [prompt]
       properties:
         prompt: { type: string, minLength: 1, maxLength: 102400 }
+        instructions: { type: string, maxLength: 32768, description: "Text sent to the CLI before the prompt in this run only; history keeps the original prompt" }
         lease_generation: { type: integer, minimum: 1, description: Required for a managed lease and must match the active generation }
         session_id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", description: Continue this CLI session }
         model: { type: string, maxLength: 80 }
